@@ -1,0 +1,57 @@
+// k6 load test for the redirect hot path.
+//
+// Usage:
+//   1) Start the stack (docker compose up -d) and the app (mvn spring-boot:run).
+//   2) Create one or more codes, then run:
+//        k6 run loadtest/redirect.js
+//      Optionally pin codes/host:
+//        k6 run -e BASE_URL=http://localhost:8080 -e CODES=abc123,def456 loadtest/redirect.js
+//
+// NOTE: the limiter throttles a single client IP. For a clean latency benchmark,
+// run the app with rate limiting disabled (app.ratelimit.enabled=false) or a high
+// capacity, otherwise you will measure 429s instead of redirect latency.
+//
+// Thresholds encode our latency budget; k6 exits non-zero if they are violated.
+
+import http from 'k6/http';
+import { check } from 'k6';
+
+export const options = {
+  scenarios: {
+    redirects: {
+      executor: 'ramping-vus',
+      startVUs: 0,
+      stages: [
+        { duration: '10s', target: 50 },
+        { duration: '30s', target: 50 },
+        { duration: '5s', target: 0 },
+      ],
+    },
+  },
+  thresholds: {
+    http_req_duration: ['p(95)<50', 'p(99)<100'],
+    checks: ['rate>0.99'],
+  },
+};
+
+const BASE_URL = __ENV.BASE_URL || 'http://localhost:8080';
+const PROVIDED_CODES = (__ENV.CODES || '').split(',').filter(Boolean);
+
+export function setup() {
+  if (PROVIDED_CODES.length > 0) {
+    return { codes: PROVIDED_CODES };
+  }
+  const res = http.post(
+    `${BASE_URL}/api/v1/urls`,
+    JSON.stringify({ url: 'https://example.com/loadtest-target' }),
+    { headers: { 'Content-Type': 'application/json' } },
+  );
+  const code = res.json('shortCode');
+  return { codes: [code] };
+}
+
+export default function (data) {
+  const code = data.codes[Math.floor(Math.random() * data.codes.length)];
+  const res = http.get(`${BASE_URL}/${code}`, { redirects: 0 });
+  check(res, { 'status is 302': (r) => r.status === 302 });
+}

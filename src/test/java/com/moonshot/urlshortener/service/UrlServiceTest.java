@@ -1,0 +1,144 @@
+package com.moonshot.urlshortener.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.Instant;
+import java.util.Optional;
+
+import com.moonshot.urlshortener.alias.AliasBloomFilter;
+import com.moonshot.urlshortener.cache.UrlCacheService;
+import com.moonshot.urlshortener.domain.UrlMapping;
+import com.moonshot.urlshortener.exception.AliasAlreadyExistsException;
+import com.moonshot.urlshortener.exception.InvalidUrlException;
+import com.moonshot.urlshortener.idgen.IdGenerator;
+import com.moonshot.urlshortener.repository.UrlMappingRepository;
+import com.moonshot.urlshortener.repository.UrlStatsRepository;
+import com.moonshot.urlshortener.support.TestProps;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+@ExtendWith(MockitoExtension.class)
+class UrlServiceTest {
+
+    @Mock
+    UrlMappingRepository repository;
+    @Mock
+    IdGenerator idGenerator;
+    @Mock
+    UrlCacheService cache;
+    @Mock
+    AliasBloomFilter bloomFilter;
+    @Mock
+    UrlStatsRepository statsRepository;
+
+    UrlService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new UrlService(repository, idGenerator, TestProps.defaults(), cache, bloomFilter, statsRepository);
+    }
+
+    @Test
+    void shortenGeneratesBase62CodeWarmsCacheAndBloom() {
+        when(idGenerator.nextId()).thenReturn(56_800_235_584L); // -> "1000000"
+        when(repository.saveAndFlush(any(UrlMapping.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        UrlMapping mapping = service.shorten("https://example.com", null, null);
+
+        assertThat(mapping.getShortCode()).isEqualTo("1000000");
+        assertThat(mapping.getLongUrl()).isEqualTo("https://example.com");
+        assertThat(mapping.isCustom()).isFalse();
+        verify(cache).put(eq("1000000"), any(UrlMapping.class));
+        verify(bloomFilter).add("1000000");
+    }
+
+    @Test
+    void shortenRejectsInvalidUrl() {
+        assertThatThrownBy(() -> service.shorten("not a url", null, null))
+                .isInstanceOf(InvalidUrlException.class);
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void shortenRejectsReservedAlias() {
+        assertThatThrownBy(() -> service.shorten("https://example.com", "api", null))
+                .isInstanceOf(AliasAlreadyExistsException.class);
+    }
+
+    @Test
+    void shortenRejectsAliasThatAlreadyExists() {
+        when(bloomFilter.mightContain("taken")).thenReturn(true);
+        when(repository.existsByShortCode("taken")).thenReturn(true);
+
+        assertThatThrownBy(() -> service.shorten("https://example.com", "taken", null))
+                .isInstanceOf(AliasAlreadyExistsException.class);
+    }
+
+    @Test
+    void shortenSkipsDbCheckWhenBloomSaysDefinitelyNew() {
+        when(bloomFilter.mightContain("fresh")).thenReturn(false);
+        when(repository.saveAndFlush(any(UrlMapping.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        UrlMapping mapping = service.shorten("https://example.com", "fresh", null);
+
+        assertThat(mapping.getShortCode()).isEqualTo("fresh");
+        assertThat(mapping.isCustom()).isTrue();
+        verify(repository, never()).existsByShortCode(anyString());
+    }
+
+    @Test
+    void resolveReturnsCachedUrlWithoutTouchingDb() {
+        when(cache.get("abc")).thenReturn(new UrlCacheService.Lookup(UrlCacheService.Status.HIT, "https://hit.com"));
+
+        assertThat(service.resolveTargetUrl("abc")).contains("https://hit.com");
+        verify(repository, never()).findByShortCode(anyString());
+    }
+
+    @Test
+    void resolveReturnsEmptyForNegativeCacheWithoutTouchingDb() {
+        when(cache.get("neg")).thenReturn(new UrlCacheService.Lookup(UrlCacheService.Status.NEGATIVE, null));
+
+        assertThat(service.resolveTargetUrl("neg")).isEmpty();
+        verify(repository, never()).findByShortCode(anyString());
+    }
+
+    @Test
+    void resolveLoadsFromDbOnMissAndWarmsCache() {
+        UrlMapping mapping = new UrlMapping("miss", "https://db.com", Instant.now(), null, false);
+        when(cache.get("miss")).thenReturn(new UrlCacheService.Lookup(UrlCacheService.Status.MISS, null));
+        when(repository.findByShortCode("miss")).thenReturn(Optional.of(mapping));
+
+        assertThat(service.resolveTargetUrl("miss")).contains("https://db.com");
+        verify(cache).put("miss", mapping);
+    }
+
+    @Test
+    void resolveNegativeCachesUnknownCode() {
+        when(cache.get("nope")).thenReturn(new UrlCacheService.Lookup(UrlCacheService.Status.MISS, null));
+        when(repository.findByShortCode("nope")).thenReturn(Optional.empty());
+
+        assertThat(service.resolveTargetUrl("nope")).isEmpty();
+        verify(cache).putNegative("nope");
+    }
+
+    @Test
+    void resolveTreatsExpiredMappingAsNotFound() {
+        UrlMapping expired = new UrlMapping("old", "https://old.com",
+                Instant.now().minusSeconds(3600), Instant.now().minusSeconds(60), false);
+        when(cache.get("old")).thenReturn(new UrlCacheService.Lookup(UrlCacheService.Status.MISS, null));
+        when(repository.findByShortCode("old")).thenReturn(Optional.of(expired));
+
+        assertThat(service.resolveTargetUrl("old")).isEmpty();
+        verify(cache).putNegative("old");
+    }
+}

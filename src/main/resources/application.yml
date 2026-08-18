@@ -1,0 +1,106 @@
+spring:
+  # No-Docker by default: the 'local' profile starts an embedded PostgreSQL and
+  # disables Redis/Kafka, so `mvn spring-boot:run` (or the IDE Run button) works
+  # with zero external services. Override the profile for the full stack:
+  #   - external services on localhost (e.g. `docker compose up -d`):
+  #       mvn spring-boot:run "-Dspring-boot.run.profiles=full"
+  #   - app running inside a container (see Dockerfile): SPRING_PROFILES_ACTIVE=docker
+  # The datasource/redis/kafka settings below are the localhost defaults used by
+  # the 'full' profile; they are ignored under 'local' and overridden by 'docker'.
+  profiles:
+    active: local
+  application:
+    name: url-shortener
+  datasource:
+    url: jdbc:postgresql://localhost:5432/urlshortener
+    username: urlshortener
+    password: urlshortener
+  jpa:
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      timeout: 2s
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+    consumer:
+      group-id: url-shortener-analytics
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.trusted.packages: "com.moonshot.urlshortener.analytics"
+        spring.json.value.default.type: "com.moonshot.urlshortener.analytics.ClickEvent"
+    listener:
+      missing-topics-fatal: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    tags:
+      application: url-shortener
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+      percentiles:
+        http.server.requests: 0.5, 0.95, 0.99
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
+
+app:
+  base-url: http://localhost:8080
+  idgen:
+    strategy: db   # one of: db, kgs
+    kgs:
+      block-size: 1000
+      key: "kgs:counter"
+  shortcode:
+    offset: 56800235584   # 62^6 -> codes start at 7 chars
+    min-length: 7
+  ratelimit:
+    enabled: true
+    capacity: 100
+    refill-per-second: 50
+    ttl-seconds: 120
+  cache:
+    l1:
+      max-size: 100000
+      ttl-seconds: 300
+    l2:
+      ttl-seconds: 3600
+      negative-ttl-seconds: 60
+  sharding:
+    virtual-nodes: 150
+    shards:
+      - shard-0
+      - shard-1
+      - shard-2
+  analytics:
+    topic: click-events

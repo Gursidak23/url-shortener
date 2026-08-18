@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Switchyard — URL routing bench</title>
+  <meta name="description" content="Mint short links, watch them route across shards, and read live click telemetry." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800&family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%2315181C'/%3E%3Cg stroke='%23E2571C' stroke-width='5' stroke-linecap='square' fill='none'%3E%3Cpath d='M14 24 H40 M34 17 L41 24 L34 31'/%3E%3Cpath d='M50 40 H24 M30 33 L23 40 L30 47'/%3E%3C/g%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="frame">
+    <header class="masthead">
+      <div class="mark">
+        <span class="mark__plate" aria-hidden="true">
+          <svg viewBox="0 0 48 48" class="mark__glyph">
+            <g stroke-width="4" stroke-linecap="square" fill="none">
+              <path d="M9 18 H32 M26 12 L33 18 L26 24" />
+              <path d="M39 30 H16 M22 24 L15 30 L22 36" />
+            </g>
+          </svg>
+        </span>
+        <div class="mark__text">
+          <h1 class="wordmark">Switchyard</h1>
+          <p class="tagline">URL routing bench</p>
+        </div>
+      </div>
+
+      <div class="statusboard" title="Service health">
+        <span class="lamp" id="healthDot" aria-hidden="true"></span>
+        <span class="statusboard__text" id="healthLabel">CHECKING</span>
+      </div>
+    </header>
+
+    <main class="stack">
+      <!-- ============ MINT BENCH (hero) ============ -->
+      <section class="bench" aria-labelledby="mint-h">
+        <p class="eyebrow"><span class="tick"></span>Bench — Mint</p>
+        <h2 id="mint-h" class="bench__title">Mint a short link</h2>
+        <p class="lede">Feed a destination URL. Get back a code that routes to it — assigned to a shard, counted on every hop.</p>
+
+        <div class="field">
+          <label for="longUrl">Destination URL</label>
+          <input id="longUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+                 placeholder="https://example.com/some/very/long/path" />
+        </div>
+
+        <div class="row2">
+          <div class="field">
+            <label for="alias">Custom code <span class="opt">optional</span></label>
+            <input id="alias" type="text" maxlength="16" autocomplete="off" spellcheck="false"
+                   placeholder="mybrand · 3–16 letters/digits" />
+          </div>
+          <div class="field">
+            <label for="expiresAt">Expiry <span class="opt">optional</span></label>
+            <input id="expiresAt" type="datetime-local" />
+          </div>
+        </div>
+
+        <div class="actions">
+          <button id="createBtn" class="btn btn--signal">Mint link</button>
+          <div class="presets">
+            <span>Load:</span>
+            <button class="chip" data-url="https://spring.io/projects/spring-boot">spring.io</button>
+            <button class="chip" data-url="https://www.postgresql.org/docs/">postgres docs</button>
+            <button class="chip" data-url="https://grafana.com/">grafana.com</button>
+          </div>
+        </div>
+
+        <div class="status" id="createStatus" role="status"></div>
+
+        <!-- Signature element: the struck route tag -->
+        <div class="routetag" id="result" hidden>
+          <div class="routetag__hazard" aria-hidden="true"></div>
+          <div class="routetag__grid">
+            <div class="routetag__punch" aria-hidden="true"></div>
+            <div class="routetag__main">
+              <div class="routetag__codeline">
+                <a id="resultLink" class="routetag__code" href="#" target="_blank" rel="noopener"></a>
+                <span class="routetag__stamp">minted</span>
+              </div>
+              <div class="routetag__route">
+                <span class="routetag__from" id="mCode">—</span>
+                <span class="routetag__arrow" aria-hidden="true">⟶</span>
+                <span class="routetag__to" id="mTarget">—</span>
+              </div>
+            </div>
+            <div class="routetag__actions">
+              <button class="btn btn--ink" id="copyResult">Copy</button>
+              <button class="btn btn--ghost" id="inspectResult">Trace</button>
+            </div>
+          </div>
+          <dl class="readout">
+            <div class="readout__cell"><dt>Shard</dt><dd class="mono" id="mShard">—</dd></div>
+            <div class="readout__cell"><dt>Minted</dt><dd class="mono" id="mCreated">—</dd></div>
+            <div class="readout__cell"><dt>Expires</dt><dd class="mono" id="mExpires">never</dd></div>
+          </dl>
+        </div>
+      </section>
+
+      <div class="split">
+        <!-- ============ TRACE ============ -->
+        <section class="panel trace" aria-labelledby="trace-h">
+          <p class="eyebrow"><span class="tick"></span>Bench — Trace</p>
+          <h2 id="trace-h" class="panel__title">Trace a code</h2>
+          <p class="hint">Live clicks and the shard a code routes to.</p>
+
+          <div class="field">
+            <label for="inspectCode">Short code</label>
+            <input id="inspectCode" type="text" maxlength="16" autocomplete="off" spellcheck="false"
+                   placeholder="1000000 · mybrand" />
+          </div>
+          <div class="actions">
+            <button id="inspectBtn" class="btn btn--ink">Trace</button>
+          </div>
+          <div class="status" id="inspectStatus" role="status"></div>
+
+          <div id="inspectPanel" hidden>
+            <div class="gauge">
+              <div class="gauge__value mono" id="sClicks">0</div>
+              <div class="gauge__label">total clicks</div>
+            </div>
+            <dl class="readout readout--stack">
+              <div class="readout__cell"><dt>Last hop</dt><dd class="mono" id="sLast">never</dd></div>
+              <div class="readout__cell"><dt>Shard</dt><dd class="mono" id="sShard">—</dd></div>
+            </dl>
+          </div>
+        </section>
+
+        <!-- ============ DISPATCH LEDGER ============ -->
+        <section class="panel ledger" aria-labelledby="ledger-h">
+          <div class="ledger__head">
+            <div>
+              <p class="eyebrow"><span class="tick"></span>Bench — Ledger</p>
+              <h2 id="ledger-h" class="panel__title">Dispatch ledger <span class="count" id="linkCount">0</span></h2>
+            </div>
+            <div class="ledger__controls">
+              <label class="switch"><input type="checkbox" id="autoRefresh" checked /> <span>Auto-refresh</span></label>
+              <button class="btn btn--ghost btn--sm" id="refreshBtn">Refresh</button>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Destination</th>
+                  <th class="num">Clicks</th>
+                  <th>Age</th>
+                  <th>Status</th>
+                  <th aria-label="Actions"></th>
+                </tr>
+              </thead>
+              <tbody id="linksBody">
+                <tr><td colspan="6" class="empty">Reading ledger…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="baseboard">
+      <span>Routing from <code id="apiBase"></code></span>
+      <nav>
+        <a href="/swagger-ui.html" target="_blank" rel="noopener">API</a>
+        <a href="/actuator/health" target="_blank" rel="noopener">Health</a>
+        <a href="/actuator/prometheus" target="_blank" rel="noopener">Metrics</a>
+      </nav>
+    </footer>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

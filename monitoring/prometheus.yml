@@ -1,0 +1,12 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: url-shortener
+    metrics_path: /actuator/prometheus
+    static_configs:
+      # When the app runs on the host (default profile), Prometheus (in a
+      # container) reaches it via host.docker.internal. If you run the app as a
+      # container in this compose network instead, change this to "app:8080".
+      - targets: ["host.docker.internal:8080"]

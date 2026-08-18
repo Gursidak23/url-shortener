@@ -1,0 +1,230 @@
+# URL Shortener (Java 17 + Spring Boot)
+
+A production-minded, horizontally-scalable URL shortener built to demonstrate
+real systems-design depth: deliberate data-structure choices, distributed-systems
+patterns, and operational maturity (tests, metrics, dashboards, CI).
+
+It is **API-only** and built in independent phases, so every layer can be run and
+demoed on its own. See [`DESIGN.md`](DESIGN.md) for the engineering trade-offs
+behind each decision.
+
+## Highlights
+
+- **Base62 short codes** generated from a numeric id, offset so codes are >= 7
+  characters (62^7 ≈ 3.5 trillion keys).
+- **Pluggable id generation** (`app.idgen.strategy`): a Postgres **sequence**, or
+  a **Key Generation Service (KGS)** that reserves id blocks from Redis with one
+  `INCRBY` per block to cut coordination cost.
+- **Two-tier cache** for the redirect hot path: in-process **Caffeine (L1)** +
+  **Redis (L2)**, with **negative caching** and read-time expiry. A hand-rolled
+  `LruCache` documents the underlying data structure.
+- **Custom aliases** guarded by a **Guava Bloom filter** so the DB is only queried
+  when a collision is actually possible.
+- **Distributed rate limiting** via an atomic **Redis + Lua token bucket**
+  (per API key or client IP), returning `429` with `X-RateLimit-*` / `Retry-After`.
+- **Asynchronous analytics**: redirects publish `ClickEvent`s to **Kafka**; a
+  consumer aggregates click counts into `url_stats` with an atomic upsert.
+- **Sharding design**: a `ConsistentHashRing` (virtual nodes) partitions codes
+  across shards with minimal key movement when topology changes.
+- **Observability**: Spring Actuator + Micrometer → Prometheus → Grafana
+  (provisioned datasource + dashboard).
+- **Built-in web dashboard** at `/` to create links, browse recent links with
+  live click counts, and inspect per-code analytics + shard assignment - no API
+  client needed.
+- **Runs with no Docker by default**: the default `local` profile needs no Docker
+  and no installed services (embedded Postgres, in-memory rate limiter, L1-only
+  cache, synchronous analytics), so a plain `mvn spring-boot:run` just works.
+- **Tests**: JUnit unit tests + Testcontainers integration tests (Postgres,
+  Redis, Kafka); GitHub Actions CI runs `mvn verify`.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Client["API consumer"]
+    subgraph app [Spring Boot app - stateless, scalable]
+        RateLimiter["Rate limiter (Redis Lua)"]
+        ShortenAPI["POST /api/v1/urls"]
+        RedirectAPI["GET /{shortCode}"]
+        StatsAPI["GET /api/v1/stats/{code}"]
+        IdGen["IdGenerator (DbSeq | KGS)"]
+        Cache["Cache (Caffeine L1 + Redis L2)"]
+    end
+    Redis[("Redis: cache + KGS counter + rate limits")]
+    Postgres[("PostgreSQL: url_mapping + url_stats")]
+    Kafka[["Kafka: click-events"]]
+    Consumer["Analytics consumer"]
+
+    Client --> RateLimiter
+    RateLimiter --> ShortenAPI
+    RateLimiter --> RedirectAPI
+    ShortenAPI --> IdGen
+    IdGen -->|"reserve id block"| Redis
+    ShortenAPI --> Postgres
+    RedirectAPI --> Cache
+    Cache -->|"L1/L2 miss"| Postgres
+    Cache --> Redis
+    RedirectAPI -->|"async click event"| Kafka
+    Kafka --> Consumer
+    Consumer --> Postgres
+    StatsAPI --> Postgres
+```
+
+## Tech stack
+
+Java 17, Spring Boot 3.3 (Web, Data JPA, Validation, Actuator), PostgreSQL,
+Redis (Lettuce), Kafka (KRaft), Flyway, Caffeine, Guava, springdoc-openapi,
+Micrometer/Prometheus/Grafana, Testcontainers, k6.
+
+## Getting started
+
+### Prerequisites
+
+- JDK 17 and Maven 3.9+
+- Docker Desktop is **optional** - it is only needed for the full stack (real
+  Redis, Kafka, Prometheus, Grafana) and the Testcontainers integration tests.
+
+### Option A - Run without Docker (default; recommended for local dev)
+
+The default `local` profile needs no Docker and no installed services. It starts
+an **embedded PostgreSQL** in-process, uses an in-memory rate limiter and an
+L1-only cache (no Redis), and records click analytics synchronously (no Kafka):
+
+```bash
+mvn spring-boot:run
+```
+
+Or use a helper launcher that starts the app and opens the dashboard once healthy:
+
+- macOS / Linux: `./run.sh`
+- Windows (PowerShell): `./run.ps1`
+- Windows (cmd.exe): `run.cmd` - use this if PowerShell blocks script execution.
+
+> If PowerShell reports that "running scripts is disabled on this system", either
+> use `run.cmd` or run `powershell -ExecutionPolicy Bypass -File run.ps1`.
+
+The first run downloads a small PostgreSQL binary (cached for later runs), so the
+first boot takes ~30s. Open http://localhost:8080 once you see
+`Started UrlShortenerApplication` in the log.
+
+### Option B - Full stack with Docker
+
+Start the backing services, then run the app against them with the `full` profile
+(real Postgres, Redis and Kafka on localhost):
+
+```bash
+docker compose up -d   # Postgres 5432, Redis 6379, Kafka 9092, Prometheus 9090, Grafana 3000
+mvn spring-boot:run "-Dspring-boot.run.profiles=full"
+```
+
+On macOS / Linux, `FULL_STACK=1 ./run.sh` does both steps for you.
+
+### Then open
+
+- Web dashboard: http://localhost:8080/
+- API docs (Swagger UI): http://localhost:8080/swagger-ui.html
+- Health: http://localhost:8080/actuator/health
+- Prometheus scrape: http://localhost:8080/actuator/prometheus
+
+### 3) Try it
+
+```bash
+# Create a short URL
+curl -s -X POST http://localhost:8080/api/v1/urls \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://example.com/some/long/path"}'
+
+# -> {"shortCode":"1Az9...","shortUrl":"http://localhost:8080/1Az9...", ...}
+
+# Follow the redirect (note the 302 + Location header)
+curl -i http://localhost:8080/1Az9...
+
+# Custom alias
+curl -s -X POST http://localhost:8080/api/v1/urls \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://example.com","customAlias":"mybrand"}'
+
+# List recent links, newest first (also powers the web dashboard)
+curl -s http://localhost:8080/api/v1/urls
+
+# Analytics for a code
+curl -s http://localhost:8080/api/v1/stats/mybrand
+
+# Which shard owns a code (consistent hashing demo)
+curl -s http://localhost:8080/api/v1/admin/shard/mybrand
+```
+
+## Configuration
+
+Key settings (see [`application.yml`](src/main/resources/application.yml)); all
+overridable via environment variables:
+
+- `app.base-url` - base used to build returned short URLs
+- `app.idgen.strategy` - `db` (sequence) or `kgs` (Redis range counter)
+- `app.idgen.kgs.block-size` - ids reserved per Redis round-trip
+- `app.shortcode.offset` - numeric offset so codes are >= 7 chars
+- `app.cache.l1.*`, `app.cache.l2.*` - cache sizes/TTLs and negative TTL
+- `app.ratelimit.*` - `enabled`, `capacity`, `refill-per-second`, `ttl-seconds`
+- `app.sharding.shards`, `app.sharding.virtual-nodes`
+- `app.bloom.expected-insertions`, `app.bloom.false-positive-rate`
+
+## Testing
+
+```bash
+mvn test     # unit tests (no Docker required)
+mvn verify   # + Testcontainers integration tests (requires Docker)
+```
+
+Integration tests are annotated `@Testcontainers(disabledWithoutDocker = true)`,
+so `mvn test` runs everywhere; the IT suite is skipped automatically when Docker
+is unavailable.
+
+## Load testing & benchmarks
+
+A [k6 script](loadtest/redirect.js) drives the redirect hot path:
+
+```bash
+# For a representative benchmark against the full stack (Redis L2 cache), start
+# the services first (docker compose up -d), then run with rate limiting off:
+mvn spring-boot:run "-Dspring-boot.run.profiles=full" -Dspring-boot.run.arguments=--app.ratelimit.enabled=false
+k6 run loadtest/redirect.js
+```
+
+Record your measured numbers here (hardware-dependent):
+
+| Scenario                      | Throughput | p50 | p95 | p99 | Cache hit ratio |
+| ----------------------------- | ---------- | --- | --- | --- | --------------- |
+| Redirect, cold cache          | _TODO_     |     |     |     |                 |
+| Redirect, warm cache (L1/L2)  | _TODO_     |     |     |     |                 |
+| Shorten, DB sequence          | _TODO_     |     |     |     | n/a             |
+| Shorten, KGS                  | _TODO_     |     |     |     | n/a             |
+
+## Observability
+
+- Metrics: `GET /actuator/prometheus` (includes `http_server_requests_*` with
+  percentile histograms and custom `urlshortener_cache_*` counters).
+- Grafana: http://localhost:3000 → dashboard **URL Shortener** (request rate,
+  redirect p50/p95/p99, cache hit/miss, cache hit ratio).
+
+## Deployment
+
+A multi-stage [`Dockerfile`](Dockerfile) produces a small runtime image:
+
+```bash
+docker build -t url-shortener .
+docker run -p 8080:8080 --env-file .env url-shortener
+```
+
+An example [`fly.toml`](fly.toml) shows a Fly.io deployment using managed
+Postgres/Redis/Kafka via secrets. Add your live demo URL here once deployed.
+
+## Project layout
+
+- `codec/` - Base62 encode/decode
+- `idgen/` - `IdGenerator` strategies (DB sequence, KGS)
+- `cache/` - hand-rolled `LruCache` + two-tier `UrlCacheService`
+- `alias/` - Bloom filter for custom-alias existence checks
+- `ratelimit/` - Redis Lua token-bucket limiter + servlet filter
+- `analytics/` - Kafka producer/consumer for click events
+- `sharding/` - `ConsistentHashRing` + `ShardRouter`
+- `controller/`, `service/`, `repository/`, `domain/`, `dto/`, `config/`

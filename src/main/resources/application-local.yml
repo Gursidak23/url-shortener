@@ -1,0 +1,21 @@
+# No-Docker developer profile - this is the DEFAULT profile (see application.yml).
+#
+# Run with:  mvn spring-boot:run   (or ./run.ps1 / run.cmd on Windows)
+#
+# - Database:  an embedded PostgreSQL is started in-process (see LocalDataSourceConfig),
+#              so the datasource settings in application.yml are not used here.
+# - Redis:     auto-configuration is disabled; the cache falls back to L1 (Caffeine)
+#              only and an in-memory token-bucket rate limiter is used.
+# - Kafka:     auto-configuration is disabled; redirect clicks are recorded
+#              synchronously (SyncClickPublisher) so /stats works without a broker.
+spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
+      - org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration
+
+app:
+  # Flip to true to exercise the in-memory rate limiter locally.
+  ratelimit:
+    enabled: false
