@@ -7,7 +7,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.KafkaContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
@@ -17,8 +16,14 @@ import org.testcontainers.utility.DockerImageName;
  * is skipped automatically when Docker is unavailable, so {@code mvn test} (unit
  * tests) runs everywhere; {@code mvn verify} runs these when Docker is present.
  *
- * <p>Containers are static, so they are started once and shared by every IT in
- * the JVM rather than per test class.
+ * <p>These are "singleton containers" (see the Testcontainers docs): started once
+ * from a static initializer and never stopped by JUnit, so they are shared by
+ * every IT class in the JVM. They are deliberately NOT annotated with
+ * {@code @Container} - that annotation ties a static field's lifecycle to the
+ * owning test class (stopped in that class's AfterAll and restarted fresh, on a
+ * new port, for the next class), which fights with Spring's ApplicationContext
+ * caching: a context cached for one IT class would keep pointing at a container
+ * a later class had already torn down and replaced, breaking every DB call.
  */
 // The app defaults to the 'local' profile (embedded Postgres, no Redis/Kafka).
 // Integration tests need the real Redis/Kafka beans, so they run under the
@@ -28,21 +33,24 @@ import org.testcontainers.utility.DockerImageName;
 @Testcontainers(disabledWithoutDocker = true)
 public abstract class AbstractIntegrationTest {
 
-    @Container
     static final PostgreSQLContainer<?> POSTGRES =
             new PostgreSQLContainer<>(DockerImageName.parse("postgres:16-alpine"))
                     .withDatabaseName("urlshortener")
                     .withUsername("urlshortener")
                     .withPassword("urlshortener");
 
-    @Container
     static final GenericContainer<?> REDIS =
             new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
                     .withExposedPorts(6379);
 
-    @Container
     static final KafkaContainer KAFKA =
             new KafkaContainer(DockerImageName.parse("confluentinc/cp-kafka:7.6.1"));
+
+    static {
+        POSTGRES.start();
+        REDIS.start();
+        KAFKA.start();
+    }
 
     @DynamicPropertySource
     static void registerProperties(DynamicPropertyRegistry registry) {
