@@ -24,6 +24,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 public class UrlService {
@@ -81,10 +83,30 @@ public class UrlService {
             // Concurrent insert won the unique short_code race (or a Bloom false negative).
             throw new AliasAlreadyExistsException(code);
         }
-        aliasBloomFilter.add(code);
-        // Warm the cache (also overwrites any negative entry from a prior 404 on this code).
-        cache.put(code, saved);
+        // Publish to the shared caches only once the row is actually committed.
+        // Doing it inline would let another thread (or another instance, via the
+        // Redis L2) resolve a code whose insert is still uncommitted and may yet
+        // roll back - a redirect to a link that never existed.
+        afterCommit(() -> {
+            aliasBloomFilter.add(code);
+            // Warm the cache (also overwrites any negative entry from a prior 404 on this code).
+            cache.put(code, saved);
+        });
         return saved;
+    }
+
+    /** Runs {@code action} after the current transaction commits, or immediately if there is none. */
+    private void afterCommit(Runnable action) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            action.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                action.run();
+            }
+        });
     }
 
     /**
