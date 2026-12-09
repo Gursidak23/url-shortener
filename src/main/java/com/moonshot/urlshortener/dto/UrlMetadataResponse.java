@@ -6,15 +6,17 @@ import com.moonshot.urlshortener.domain.UrlMapping;
 
 public record UrlMetadataResponse(
         String shortCode,
+        String shortUrl,
         String longUrl,
         boolean custom,
         boolean expired,
         Instant createdAt,
         Instant expiresAt) {
 
-    public static UrlMetadataResponse from(UrlMapping mapping, Instant now) {
+    public static UrlMetadataResponse from(UrlMapping mapping, Instant now, String baseUrl) {
         return new UrlMetadataResponse(
                 mapping.getShortCode(),
+                baseUrl + "/" + mapping.getShortCode(),
                 mapping.getLongUrl(),
                 mapping.isCustom(),
                 mapping.isExpired(now),

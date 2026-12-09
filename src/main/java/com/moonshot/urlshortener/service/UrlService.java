@@ -16,7 +16,9 @@ import com.moonshot.urlshortener.domain.UrlStats;
 import com.moonshot.urlshortener.dto.UrlListItemResponse;
 import com.moonshot.urlshortener.exception.AliasAlreadyExistsException;
 import com.moonshot.urlshortener.exception.InvalidUrlException;
+import com.moonshot.urlshortener.exception.NotFoundException;
 import com.moonshot.urlshortener.idgen.IdGenerator;
+import com.moonshot.urlshortener.repository.ClickRecordRepository;
 import com.moonshot.urlshortener.repository.UrlMappingRepository;
 import com.moonshot.urlshortener.repository.UrlStatsRepository;
 import com.moonshot.urlshortener.util.UrlValidator;
@@ -40,16 +42,19 @@ public class UrlService {
     private final UrlCacheService cache;
     private final AliasBloomFilter aliasBloomFilter;
     private final UrlStatsRepository statsRepository;
+    private final ClickRecordRepository clickRepository;
 
     public UrlService(UrlMappingRepository repository, IdGenerator idGenerator,
                       AppProperties properties, UrlCacheService cache,
-                      AliasBloomFilter aliasBloomFilter, UrlStatsRepository statsRepository) {
+                      AliasBloomFilter aliasBloomFilter, UrlStatsRepository statsRepository,
+                      ClickRecordRepository clickRepository) {
         this.repository = repository;
         this.idGenerator = idGenerator;
         this.properties = properties;
         this.cache = cache;
         this.aliasBloomFilter = aliasBloomFilter;
         this.statsRepository = statsRepository;
+        this.clickRepository = clickRepository;
     }
 
     @Transactional
@@ -93,6 +98,48 @@ public class UrlService {
             cache.put(code, saved);
         });
         return saved;
+    }
+
+    /**
+     * Changes a link's destination and/or expiry. The short code never changes.
+     * The shared caches are refreshed after commit; another instance's L1 entry
+     * can still serve the previous destination until its TTL (app.cache.l1) runs out.
+     */
+    @Transactional
+    public UrlMapping update(String shortCode, String url, Instant expiresAt, boolean removeExpiry) {
+        UrlMapping mapping = repository.findByShortCode(shortCode)
+                .orElseThrow(() -> new NotFoundException(shortCode));
+        if (url != null) {
+            if (!UrlValidator.isValid(url)) {
+                throw new InvalidUrlException(url);
+            }
+            mapping.setLongUrl(url.trim());
+        }
+        if (removeExpiry) {
+            mapping.setExpiresAt(null);
+        } else if (expiresAt != null) {
+            mapping.setExpiresAt(expiresAt);
+        }
+        UrlMapping saved = repository.saveAndFlush(mapping);
+        afterCommit(() -> cache.put(shortCode, saved));
+        return saved;
+    }
+
+    /**
+     * Deletes a link together with its click total and click log, so a later
+     * link reusing the code starts from zero. The caches are evicted after
+     * commit; the Bloom filter keeps the code, which only costs one extra
+     * existence query if the alias is requested again.
+     */
+    @Transactional
+    public void delete(String shortCode) {
+        UrlMapping mapping = repository.findByShortCode(shortCode)
+                .orElseThrow(() -> new NotFoundException(shortCode));
+        clickRepository.deleteByCode(shortCode);
+        statsRepository.deleteById(shortCode);
+        repository.delete(mapping);
+        repository.flush();
+        afterCommit(() -> cache.evict(shortCode));
     }
 
     /** Runs {@code action} after the current transaction commits, or immediately if there is none. */

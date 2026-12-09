@@ -68,6 +68,14 @@ public class UrlMapping {
         return custom;
     }
 
+    public void setLongUrl(String longUrl) {
+        this.longUrl = longUrl;
+    }
+
+    public void setExpiresAt(Instant expiresAt) {
+        this.expiresAt = expiresAt;
+    }
+
     public boolean isExpired(Instant now) {
         return expiresAt != null && expiresAt.isBefore(now);
     }

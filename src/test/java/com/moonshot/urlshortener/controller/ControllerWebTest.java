@@ -4,8 +4,14 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -20,10 +26,13 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.moonshot.urlshortener.analytics.ClickPublisher;
 import com.moonshot.urlshortener.domain.UrlMapping;
 import com.moonshot.urlshortener.exception.GlobalExceptionHandler;
+import com.moonshot.urlshortener.exception.NotFoundException;
+import com.moonshot.urlshortener.qr.QrCodeRenderer;
 import com.moonshot.urlshortener.service.UrlService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
+import org.springframework.http.converter.StringHttpMessageConverter;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -54,10 +63,10 @@ class ControllerWebTest {
 
         mvc = MockMvcBuilders
                 .standaloneSetup(
-                        new ShortenController(urlService),
+                        new ShortenController(urlService, new QrCodeRenderer()),
                         new RedirectController(urlService, clickPublisher))
                 .setControllerAdvice(new GlobalExceptionHandler())
-                .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
+                .setMessageConverters(new StringHttpMessageConverter(), new MappingJackson2HttpMessageConverter(objectMapper))
                 .setValidator(validator)
                 .build();
     }
@@ -98,5 +107,55 @@ class ControllerWebTest {
 
         mvc.perform(get("/missing9"))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void deleteReturns204() throws Exception {
+        mvc.perform(delete("/api/v1/urls/1000000")).andExpect(status().isNoContent());
+        verify(urlService).delete("1000000");
+    }
+
+    @Test
+    void deleteUnknownCodeReturns404() throws Exception {
+        doThrow(new NotFoundException("nope")).when(urlService).delete("nope");
+        mvc.perform(delete("/api/v1/urls/nope")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void patchUpdatesDestination() throws Exception {
+        UrlMapping mapping = new UrlMapping("1000000", "https://changed.example", Instant.now(), null, false);
+        when(urlService.update(eq("1000000"), eq("https://changed.example"), isNull(), anyBoolean()))
+                .thenReturn(mapping);
+
+        mvc.perform(patch("/api/v1/urls/1000000")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"url\":\"https://changed.example\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.longUrl").value("https://changed.example"));
+    }
+
+    @Test
+    void patchRejectsPastExpiry() throws Exception {
+        mvc.perform(patch("/api/v1/urls/1000000")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expiresAt\":\"2001-01-01T00:00:00Z\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void qrReturnsSvgForKnownCode() throws Exception {
+        UrlMapping mapping = new UrlMapping("1000000", "https://example.com", Instant.now(), null, false);
+        when(urlService.getMapping("1000000")).thenReturn(Optional.of(mapping));
+
+        mvc.perform(get("/api/v1/urls/1000000/qr"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", org.hamcrest.Matchers.startsWith("image/svg+xml")))
+                .andExpect(content().string(org.hamcrest.Matchers.startsWith("<svg")));
+    }
+
+    @Test
+    void qrForUnknownCodeReturns404() throws Exception {
+        when(urlService.getMapping("nope")).thenReturn(Optional.empty());
+        mvc.perform(get("/api/v1/urls/nope/qr")).andExpect(status().isNotFound());
     }
 }

@@ -28,9 +28,12 @@ behind each decision.
   across shards with minimal key movement when topology changes.
 - **Observability**: Spring Actuator + Micrometer → Prometheus → Grafana
   (provisioned datasource + dashboard).
-- **Built-in web dashboard** at `/` to create links, browse recent links with
-  live click counts, and inspect per-code analytics + shard assignment - no API
-  client needed.
+- **Built-in web app ("Compression Engine")** at `/`: shorten a URL and watch
+  it go through an animated press that only finishes when the server confirms the
+  link. You can then manage links (search, filter, sort, copy, delete) and open
+  a link's page to see daily clicks, referrers, devices, browsers, a QR code, and
+  a form to edit the destination or expiry. Every link gets a geometric
+  mark derived from its code. See [Web app](#web-app).
 - **Runs with no Docker by default**: the default `local` profile needs no Docker
   and no installed services (embedded Postgres, in-memory rate limiter, L1-only
   cache, synchronous analytics), so a plain `mvn spring-boot:run` just works.
@@ -150,9 +153,52 @@ curl -s http://localhost:8080/api/v1/urls
 # Analytics for a code
 curl -s http://localhost:8080/api/v1/stats/mybrand
 
+# Daily clicks + referrer / device / browser breakdowns (days: 1-90)
+curl -s "http://localhost:8080/api/v1/stats/mybrand/activity?days=30"
+
+# Change the destination and/or expiry (the short code never changes)
+curl -s -X PATCH http://localhost:8080/api/v1/urls/mybrand \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://example.com/new","removeExpiry":true}'
+
+# QR code for the short URL (SVG)
+curl -s http://localhost:8080/api/v1/urls/mybrand/qr > mybrand.svg
+
+# Delete a link together with its click history (204)
+curl -s -X DELETE http://localhost:8080/api/v1/urls/mybrand
+
 # Which shard owns a code (consistent hashing demo)
 curl -s http://localhost:8080/api/v1/admin/shard/mybrand
 ```
+
+## Web app
+
+Plain ES modules served from `src/main/resources/static` (no build step, no
+frontend dependencies):
+
+| File | Role |
+|---|---|
+| `js/engine.js` | The compression machine: plates, URL tape, token. Animation only; the caller drives it from real request outcomes |
+| `js/compress.js` | Create flow: validation, advanced options (alias, expiry, UTM tags), result actions |
+| `js/links.js` | Link list: search, filter, sort, two-step delete |
+| `js/detail.js` | Link page: activity chart, breakdowns, edit form, QR |
+| `js/identity.js` | Deterministic geometric mark per short code (FNV-1a hash, four families) |
+| `js/sound.js` | Optional Web Audio press sound, off by default |
+| `css/app.css` | Design tokens and all styles |
+
+Routes live in the URL hash (`#/links`, `#/links/<code>`) because any
+single-segment path such as `/links` matches the short-code redirect.
+
+The engine's plates begin closing as the request is sent, and the request is
+never delayed to fit the animation. The token appears only after a `201`. Any
+error opens the plates again, keeps the input and explains what went wrong. With
+`prefers-reduced-motion` the machine skips straight to its final state.
+
+What is shown is only what the backend records. Per-click data (day, referrer
+host, coarse device and browser class) starts with migration `V2`; the IP and
+raw User-Agent are not stored, so there is no geographic breakdown. Clicks
+counted before `V2` appear in the total and are labelled as untracked in the
+charts.
 
 ## Configuration
 
@@ -225,6 +271,7 @@ Postgres/Redis/Kafka via secrets. Add your live demo URL here once deployed.
 - `cache/` - hand-rolled `LruCache` + two-tier `UrlCacheService`
 - `alias/` - Bloom filter for custom-alias existence checks
 - `ratelimit/` - Redis Lua token-bucket limiter + servlet filter
-- `analytics/` - Kafka producer/consumer for click events
+- `analytics/` - Kafka producer/consumer for click events (classified into `click_event` rows)
+- `qr/` - SVG QR rendering (ZXing core)
 - `sharding/` - `ConsistentHashRing` + `ShardRouter`
 - `controller/`, `service/`, `repository/`, `domain/`, `dto/`, `config/`

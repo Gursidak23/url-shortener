@@ -2,6 +2,7 @@ package com.moonshot.urlshortener.service;
 
 import java.time.Instant;
 
+import com.moonshot.urlshortener.repository.ClickRecordRepository;
 import com.moonshot.urlshortener.repository.UrlMappingRepository;
 import com.moonshot.urlshortener.repository.UrlStatsRepository;
 import org.slf4j.Logger;
@@ -22,10 +23,13 @@ public class ExpiredUrlCleanup {
 
     private final UrlMappingRepository repository;
     private final UrlStatsRepository statsRepository;
+    private final ClickRecordRepository clickRepository;
 
-    public ExpiredUrlCleanup(UrlMappingRepository repository, UrlStatsRepository statsRepository) {
+    public ExpiredUrlCleanup(UrlMappingRepository repository, UrlStatsRepository statsRepository,
+                             ClickRecordRepository clickRepository) {
         this.repository = repository;
         this.statsRepository = statsRepository;
+        this.clickRepository = clickRepository;
     }
 
     @Scheduled(
@@ -38,6 +42,7 @@ public class ExpiredUrlCleanup {
         // expired codes, so it has to run before those rows are deleted. Both
         // statements share one transaction, so stats and mappings never diverge.
         int statsRemoved = statsRepository.deleteStatsForExpired(now);
+        clickRepository.deleteForExpired(now);
         int removed = repository.deleteExpired(now);
         if (removed > 0 || statsRemoved > 0) {
             log.info("Expired URL cleanup removed {} mappings and {} stats rows", removed, statsRemoved);
