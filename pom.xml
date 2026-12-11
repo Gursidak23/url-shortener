@@ -19,6 +19,9 @@
 
     <properties>
         <java.version>17</java.version>
+        <!-- Boot 3.3's 1.19.x speaks Docker API 1.32, which Docker 29+ (GitHub runners) rejects,
+             so Testcontainers ITs were silently skipped. 1.21.4 negotiates a supported version. -->
+        <testcontainers.version>1.21.4</testcontainers.version>
         <guava.version>33.3.1-jre</guava.version>
         <springdoc.version>2.6.0</springdoc.version>
         <zxing.version>3.5.3</zxing.version>
