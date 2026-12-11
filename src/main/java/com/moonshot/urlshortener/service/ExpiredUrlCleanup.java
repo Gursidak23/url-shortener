@@ -3,6 +3,7 @@ package com.moonshot.urlshortener.service;
 import java.time.Instant;
 
 import com.moonshot.urlshortener.repository.UrlMappingRepository;
+import com.moonshot.urlshortener.repository.UrlStatsRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -20,9 +21,11 @@ public class ExpiredUrlCleanup {
     private static final Logger log = LoggerFactory.getLogger(ExpiredUrlCleanup.class);
 
     private final UrlMappingRepository repository;
+    private final UrlStatsRepository statsRepository;
 
-    public ExpiredUrlCleanup(UrlMappingRepository repository) {
+    public ExpiredUrlCleanup(UrlMappingRepository repository, UrlStatsRepository statsRepository) {
         this.repository = repository;
+        this.statsRepository = statsRepository;
     }
 
     @Scheduled(
@@ -30,9 +33,14 @@ public class ExpiredUrlCleanup {
             initialDelayString = "${app.cleanup.initial-delay-ms:60000}")
     @Transactional
     public void purgeExpired() {
-        int removed = repository.deleteExpired(Instant.now());
-        if (removed > 0) {
-            log.info("Expired URL cleanup removed {} rows", removed);
+        Instant now = Instant.now();
+        // Order matters: the stats sweep joins back to url_mapping to find the
+        // expired codes, so it has to run before those rows are deleted. Both
+        // statements share one transaction, so stats and mappings never diverge.
+        int statsRemoved = statsRepository.deleteStatsForExpired(now);
+        int removed = repository.deleteExpired(now);
+        if (removed > 0 || statsRemoved > 0) {
+            log.info("Expired URL cleanup removed {} mappings and {} stats rows", removed, statsRemoved);
         }
     }
 }

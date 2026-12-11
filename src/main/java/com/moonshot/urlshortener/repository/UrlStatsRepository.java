@@ -24,4 +24,22 @@ public interface UrlStatsRepository extends JpaRepository<UrlStats, String> {
                           last_accessed = :ts
             """, nativeQuery = true)
     void incrementClick(@Param("code") String code, @Param("ts") Instant ts);
+
+    /**
+     * Removes the stats rows belonging to short codes that have expired, so a
+     * later link reusing that code cannot inherit the old click count and the
+     * table does not grow without bound. Kept here (rather than as a FK with
+     * ON DELETE CASCADE) so an in-flight click event arriving after the mapping
+     * is gone still upserts harmlessly instead of failing on a constraint.
+     */
+    @Modifying
+    @Query(value = """
+            DELETE FROM url_stats s
+            WHERE EXISTS (
+                SELECT 1 FROM url_mapping m
+                WHERE m.short_code = s.short_code
+                  AND m.expires_at IS NOT NULL
+                  AND m.expires_at < :now)
+            """, nativeQuery = true)
+    int deleteStatsForExpired(@Param("now") Instant now);
 }

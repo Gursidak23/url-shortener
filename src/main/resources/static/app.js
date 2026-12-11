@@ -181,12 +181,15 @@ function restartAnimation(el) {
 
 async function loadLinks() {
   try {
-    const items = await api(`${API}/urls?limit=100`);
-    renderLinks(items || []);
+    const payload = await api(`${API}/urls?limit=100`);
+    // The body can legitimately be null when the response carries no JSON, so
+    // never read .length off it directly - that throws and kills the refresh loop.
+    const items = Array.isArray(payload) ? payload : [];
+    renderLinks(items);
     $("linkCount").textContent = items.length;
   } catch (err) {
     $("linksBody").innerHTML =
-      `<tr><td colspan="6" class="empty">Could not load links: ${err.message}</td></tr>`;
+      `<tr><td colspan="6" class="empty">Could not load links: ${escapeHtml(err.message)}</td></tr>`;
   }
 }
 
