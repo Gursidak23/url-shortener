@@ -21,6 +21,7 @@
         <java.version>17</java.version>
         <guava.version>33.3.1-jre</guava.version>
         <springdoc.version>2.6.0</springdoc.version>
+        <zxing.version>3.5.3</zxing.version>
         <embedded-postgres.version>2.2.2</embedded-postgres.version>
         <!-- PostgreSQL 16.x embedded binary, matching the postgres:16-alpine Docker image. -->
         <embedded-postgres-binaries.version>16.14.0</embedded-postgres-binaries.version>
@@ -79,6 +80,13 @@
             <groupId>com.google.guava</groupId>
             <artifactId>guava</artifactId>
             <version>${guava.version}</version>
+        </dependency>
+
+        <!-- QR encoding only (no javase/AWT module): codes are rendered to SVG by QrCodeRenderer. -->
+        <dependency>
+            <groupId>com.google.zxing</groupId>
+            <artifactId>core</artifactId>
+            <version>${zxing.version}</version>
         </dependency>
 
         <dependency>

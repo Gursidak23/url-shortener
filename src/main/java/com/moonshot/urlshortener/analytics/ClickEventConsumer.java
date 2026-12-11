@@ -1,7 +1,5 @@
 package com.moonshot.urlshortener.analytics;
 
-import java.time.Instant;
-
 import com.moonshot.urlshortener.service.AnalyticsService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,7 +22,7 @@ public class ClickEventConsumer {
     @KafkaListener(topics = "${app.analytics.topic}", groupId = "${spring.kafka.consumer.group-id}")
     public void onClickEvent(ClickEvent event) {
         try {
-            analyticsService.recordClick(event.shortCode(), Instant.ofEpochMilli(event.timestampMillis()));
+            analyticsService.recordClick(event);
         } catch (RuntimeException ex) {
             log.warn("Failed to record click for {}: {}", event.shortCode(), ex.toString());
         }

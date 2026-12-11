@@ -1,7 +1,5 @@
 package com.moonshot.urlshortener.analytics;
 
-import java.time.Instant;
-
 import com.moonshot.urlshortener.service.AnalyticsService;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
@@ -23,6 +21,6 @@ public class SyncClickPublisher implements ClickPublisher {
 
     @Override
     public void publish(ClickEvent event) {
-        analyticsService.recordClick(event.shortCode(), Instant.ofEpochMilli(event.timestampMillis()));
+        analyticsService.recordClick(event);
     }
 }

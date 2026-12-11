@@ -18,6 +18,7 @@ import com.moonshot.urlshortener.domain.UrlMapping;
 import com.moonshot.urlshortener.exception.AliasAlreadyExistsException;
 import com.moonshot.urlshortener.exception.InvalidUrlException;
 import com.moonshot.urlshortener.idgen.IdGenerator;
+import com.moonshot.urlshortener.repository.ClickRecordRepository;
 import com.moonshot.urlshortener.repository.UrlMappingRepository;
 import com.moonshot.urlshortener.repository.UrlStatsRepository;
 import com.moonshot.urlshortener.support.TestProps;
@@ -40,12 +41,14 @@ class UrlServiceTest {
     AliasBloomFilter bloomFilter;
     @Mock
     UrlStatsRepository statsRepository;
+    @Mock
+    ClickRecordRepository clickRepository;
 
     UrlService service;
 
     @BeforeEach
     void setUp() {
-        service = new UrlService(repository, idGenerator, TestProps.defaults(), cache, bloomFilter, statsRepository);
+        service = new UrlService(repository, idGenerator, TestProps.defaults(), cache, bloomFilter, statsRepository, clickRepository);
     }
 
     @Test
@@ -140,5 +143,48 @@ class UrlServiceTest {
 
         assertThat(service.resolveTargetUrl("old")).isEmpty();
         verify(cache).putNegative("old");
+    }
+
+    @Test
+    void deleteRemovesMappingStatsAndClicksThenEvictsCache() {
+        UrlMapping mapping = new UrlMapping("gone", "https://example.com", Instant.now(), null, true);
+        when(repository.findByShortCode("gone")).thenReturn(Optional.of(mapping));
+
+        service.delete("gone");
+
+        verify(clickRepository).deleteByCode("gone");
+        verify(statsRepository).deleteById("gone");
+        verify(repository).delete(mapping);
+        verify(cache).evict("gone");
+    }
+
+    @Test
+    void deleteUnknownCodeThrowsNotFound() {
+        when(repository.findByShortCode("nope")).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.delete("nope"))
+                .isInstanceOf(com.moonshot.urlshortener.exception.NotFoundException.class);
+    }
+
+    @Test
+    void updateChangesDestinationAndRefreshesCache() {
+        UrlMapping mapping = new UrlMapping("code1", "https://old.example", Instant.now(), Instant.now().plusSeconds(60), false);
+        when(repository.findByShortCode("code1")).thenReturn(Optional.of(mapping));
+        when(repository.saveAndFlush(mapping)).thenReturn(mapping);
+
+        UrlMapping updated = service.update("code1", " https://new.example/path ", null, true);
+
+        assertThat(updated.getLongUrl()).isEqualTo("https://new.example/path");
+        assertThat(updated.getExpiresAt()).isNull();
+        verify(cache).put("code1", mapping);
+    }
+
+    @Test
+    void updateRejectsInvalidDestination() {
+        UrlMapping mapping = new UrlMapping("code1", "https://old.example", Instant.now(), null, false);
+        when(repository.findByShortCode("code1")).thenReturn(Optional.of(mapping));
+
+        assertThatThrownBy(() -> service.update("code1", "javascript:alert(1)", null, false))
+                .isInstanceOf(InvalidUrlException.class);
+        verify(repository, never()).saveAndFlush(any());
     }
 }
