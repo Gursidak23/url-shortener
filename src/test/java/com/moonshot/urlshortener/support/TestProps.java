@@ -15,11 +15,19 @@ public final class TestProps {
     }
 
     public static AppProperties withAnalytics(AppProperties.Analytics analytics) {
+        return build(analytics, new AppProperties.Ratelimit(true, 100, 50, 120, List.of()));
+    }
+
+    public static AppProperties withRatelimit(AppProperties.Ratelimit ratelimit) {
+        return build(new AppProperties.Analytics("click-events", 3, (short) 1), ratelimit);
+    }
+
+    private static AppProperties build(AppProperties.Analytics analytics, AppProperties.Ratelimit ratelimit) {
         return new AppProperties(
                 "http://localhost:8080",
                 new AppProperties.Idgen("db", new AppProperties.Idgen.Kgs(1000, "kgs:counter")),
                 new AppProperties.Shortcode(56_800_235_584L, 7),
-                new AppProperties.Ratelimit(true, 100, 50, 120),
+                ratelimit,
                 new AppProperties.Cache(
                         new AppProperties.Cache.L1(1000, 300),
                         new AppProperties.Cache.L2(3600, 60)),

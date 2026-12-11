@@ -1,5 +1,6 @@
 package com.moonshot.urlshortener;
 
+import com.moonshot.urlshortener.support.TestOwner;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.moonshot.urlshortener.support.AbstractIntegrationTest;
@@ -20,6 +21,7 @@ import org.springframework.test.context.TestPropertySource;
  */
 @TestPropertySource(properties = {
         "app.ratelimit.capacity=2",
+        "app.ratelimit.api-keys=rl-test-key",
         "app.ratelimit.refill-per-second=0"
 })
 class RateLimitIT extends AbstractIntegrationTest {
@@ -27,7 +29,7 @@ class RateLimitIT extends AbstractIntegrationTest {
     @LocalServerPort
     int port;
 
-    private final TestRestTemplate rest = new TestRestTemplate();
+    private final TestRestTemplate rest = new TestRestTemplate(TestOwner.USERNAME, TestOwner.PASSWORD);
 
     @Test
     void returns429AfterCapacityExhausted() {

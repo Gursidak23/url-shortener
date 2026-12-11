@@ -40,7 +40,9 @@ public record AppProperties(
             @DefaultValue("true") boolean enabled,
             @DefaultValue("100") long capacity,
             @DefaultValue("50") double refillPerSecond,
-            @DefaultValue("120") long ttlSeconds) {
+            @DefaultValue("120") long ttlSeconds,
+            // Keys that get their own bucket via X-API-Key; any other key is ignored.
+            @DefaultValue List<String> apiKeys) {
     }
 
     public record Cache(

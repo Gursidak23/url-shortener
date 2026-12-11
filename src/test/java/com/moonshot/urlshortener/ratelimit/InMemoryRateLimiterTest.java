@@ -11,7 +11,7 @@ class InMemoryRateLimiterTest {
 
     @Test
     void allowsUpToCapacityThenRejects() {
-        InMemoryRateLimiter limiter = limiterWith(new AppProperties.Ratelimit(true, 3, 0.0001, 120));
+        InMemoryRateLimiter limiter = limiterWith(new AppProperties.Ratelimit(true, 3, 0.0001, 120, List.of()));
 
         assertThat(limiter.tryAcquire("ip:1.2.3.4").allowed()).isTrue();
         assertThat(limiter.tryAcquire("ip:1.2.3.4").allowed()).isTrue();
@@ -24,7 +24,7 @@ class InMemoryRateLimiterTest {
 
     @Test
     void bucketsAreIsolatedPerClient() {
-        InMemoryRateLimiter limiter = limiterWith(new AppProperties.Ratelimit(true, 1, 0.0001, 120));
+        InMemoryRateLimiter limiter = limiterWith(new AppProperties.Ratelimit(true, 1, 0.0001, 120, List.of()));
 
         assertThat(limiter.tryAcquire("ip:1.1.1.1").allowed()).isTrue();
         assertThat(limiter.tryAcquire("ip:1.1.1.1").allowed()).isFalse();
@@ -38,7 +38,7 @@ class InMemoryRateLimiterTest {
      */
     @Test
     void idleBucketsArePrunedSoTheMapStaysBounded() throws InterruptedException {
-        InMemoryRateLimiter limiter = limiterWith(new AppProperties.Ratelimit(true, 100, 50, 1));
+        InMemoryRateLimiter limiter = limiterWith(new AppProperties.Ratelimit(true, 100, 50, 1, List.of()));
 
         for (int i = 0; i < 2000; i++) {
             limiter.tryAcquire("ip:10.0." + (i / 256) + "." + (i % 256));

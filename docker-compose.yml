@@ -63,6 +63,7 @@ services:
       - "9090:9090"
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/scrape-password:/etc/prometheus/scrape-password:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
 

@@ -1,6 +1,7 @@
 package com.moonshot.urlshortener.ratelimit;
 
 import java.io.IOException;
+import java.util.Set;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.moonshot.urlshortener.config.AppProperties;
@@ -27,11 +28,13 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private final RateLimiter limiter;
     private final ObjectMapper objectMapper;
     private final boolean enabled;
+    private final Set<String> apiKeys;
 
     public RateLimitFilter(RateLimiter limiter, ObjectMapper objectMapper, AppProperties properties) {
         this.limiter = limiter;
         this.objectMapper = objectMapper;
         this.enabled = properties.ratelimit().enabled();
+        this.apiKeys = Set.copyOf(properties.ratelimit().apiKeys());
     }
 
     @Override
@@ -74,14 +77,15 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
 
     private String clientKey(HttpServletRequest request) {
+        // Only configured keys get their own bucket; otherwise a client could send a
+        // fresh made-up key on every request and never be limited.
         String apiKey = request.getHeader("X-API-Key");
-        if (apiKey != null && !apiKey.isBlank()) {
+        if (apiKey != null && apiKeys.contains(apiKey.trim())) {
             return "key:" + apiKey.trim();
         }
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return "ip:" + forwarded.split(",")[0].trim();
-        }
+        // Never read X-Forwarded-For here: its first entry is whatever the client
+        // sent. With server.forward-headers-strategy=native the container sets
+        // getRemoteAddr() from trusted proxies only.
         return "ip:" + request.getRemoteAddr();
     }
 }

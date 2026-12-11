@@ -12,6 +12,8 @@
 #   KAFKA_ACCESS_CERT        contents of service.cert ("Access certificate")
 #   KAFKA_ACCESS_KEY         contents of service.key  ("Access key")
 #   APP_BASE_URL             public URL of the deployed app
+#   SPRING_SECURITY_USER_NAME, SPRING_SECURITY_USER_PASSWORD   owner login (see README)
+#   APP_RATELIMIT_API_KEYS   optional comma-separated keys that get their own rate-limit bucket
 #
 # Kafka uses Aiven's default client-certificate (mutual TLS) authentication.
 spring:
