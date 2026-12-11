@@ -1,6 +1,5 @@
 package com.moonshot.urlshortener.config;
 
-import java.util.HashMap;
 import java.util.Map;
 
 import com.moonshot.urlshortener.analytics.ClickEvent;
@@ -8,6 +7,7 @@ import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
+import org.springframework.boot.ssl.SslBundles;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -32,16 +32,19 @@ public class KafkaConfig {
 
     @Bean
     public NewTopic clickEventsTopic(AppProperties properties) {
-        return TopicBuilder.name(properties.analytics().topic())
-                .partitions(3)
-                .replicas(1)
+        AppProperties.Analytics analytics = properties.analytics();
+        return TopicBuilder.name(analytics.topic())
+                .partitions(analytics.partitions())
+                .replicas(analytics.replicas())
                 .build();
     }
 
     @Bean
-    public ProducerFactory<String, ClickEvent> clickEventProducerFactory(KafkaProperties kafkaProperties) {
-        Map<String, Object> config = new HashMap<>();
-        config.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, kafkaProperties.getBootstrapServers());
+    public ProducerFactory<String, ClickEvent> clickEventProducerFactory(KafkaProperties kafkaProperties,
+            SslBundles sslBundles) {
+        // Start from Boot's spring.kafka.* producer settings so security/TLS/SASL
+        // options (needed by managed brokers such as Aiven) are not dropped.
+        Map<String, Object> config = kafkaProperties.buildProducerProperties(sslBundles);
         config.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
         config.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JsonSerializer.class);
         return new DefaultKafkaProducerFactory<>(config);

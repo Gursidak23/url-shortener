@@ -64,7 +64,7 @@ class InMemoryRateLimiterTest {
                         new AppProperties.Cache.L1(1000, 300),
                         new AppProperties.Cache.L2(3600, 60)),
                 new AppProperties.Sharding(150, List.of("shard-0")),
-                new AppProperties.Analytics("click-events"),
+                new AppProperties.Analytics("click-events", 3, (short) 1),
                 new AppProperties.Bloom(1000, 0.01));
         return new InMemoryRateLimiter(props);
     }
