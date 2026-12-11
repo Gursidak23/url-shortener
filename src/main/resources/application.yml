@@ -54,7 +54,8 @@ management:
         include: health,info,metrics,prometheus
   endpoint:
     health:
-      show-details: always
+      # Component details (db, redis, disk) only for the authenticated owner.
+      show-details: when-authorized
   metrics:
     tags:
       application: url-shortener
@@ -73,6 +74,11 @@ springdoc:
     path: /swagger-ui.html
   api-docs:
     path: /v3/api-docs
+
+server:
+  # Behind a load balancer / PaaS proxy: take the client IP and scheme from
+  # X-Forwarded-* only when the request came from a trusted (internal) proxy.
+  forward-headers-strategy: native
 
 app:
   base-url: http://localhost:8080

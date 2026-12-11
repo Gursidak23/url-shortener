@@ -1,5 +1,6 @@
 package com.moonshot.urlshortener;
 
+import com.moonshot.urlshortener.support.TestOwner;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -32,7 +33,7 @@ class AnalyticsIT extends AbstractIntegrationTest {
                     super.prepareConnection(connection, httpMethod);
                     connection.setInstanceFollowRedirects(false);
                 }
-            }));
+            }), TestOwner.USERNAME, TestOwner.PASSWORD);
 
     @Test
     void clicksArePublishedAndAggregated() {

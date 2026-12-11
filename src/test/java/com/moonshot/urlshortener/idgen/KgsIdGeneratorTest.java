@@ -21,7 +21,7 @@ class KgsIdGeneratorTest {
                 "http://localhost:8080",
                 new AppProperties.Idgen("kgs", new AppProperties.Idgen.Kgs(blockSize, "kgs:counter")),
                 new AppProperties.Shortcode(offset, 7),
-                new AppProperties.Ratelimit(true, 100, 50, 120),
+                new AppProperties.Ratelimit(true, 100, 50, 120, List.of()),
                 new AppProperties.Cache(new AppProperties.Cache.L1(1000, 300),
                         new AppProperties.Cache.L2(3600, 60)),
                 new AppProperties.Sharding(150, List.of("shard-0")),

@@ -1,5 +1,6 @@
 package com.moonshot.urlshortener;
 
+import com.moonshot.urlshortener.support.TestOwner;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
@@ -24,14 +25,22 @@ import org.springframework.http.ResponseEntity;
  * <p>Runs on the default no-Docker {@code local} profile (embedded PostgreSQL),
  * so it needs no Testcontainers.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "spring.security.user.name=" + TestOwner.USERNAME,
+        "spring.security.user.password=" + TestOwner.PASSWORD
+})
 class ErrorHandlingIT {
 
     @LocalServerPort
     int port;
 
+    private TestRestTemplate rest;
+
     @Autowired
-    TestRestTemplate rest;
+    void setRest(TestRestTemplate rest) {
+        // These checks are about status mapping for a signed-in owner.
+        this.rest = rest.withBasicAuth(TestOwner.USERNAME, TestOwner.PASSWORD);
+    }
 
     @Test
     void unknownPathReturns404NotServerError() {

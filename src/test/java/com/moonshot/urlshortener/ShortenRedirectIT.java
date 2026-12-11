@@ -1,5 +1,6 @@
 package com.moonshot.urlshortener;
 
+import com.moonshot.urlshortener.support.TestOwner;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
@@ -34,7 +35,7 @@ class ShortenRedirectIT extends AbstractIntegrationTest {
                     super.prepareConnection(connection, httpMethod);
                     connection.setInstanceFollowRedirects(false);
                 }
-            }));
+            }), TestOwner.USERNAME, TestOwner.PASSWORD);
 
     @Test
     void shortenThenRedirect() {

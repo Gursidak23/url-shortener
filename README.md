@@ -110,6 +110,10 @@ The first run downloads a small PostgreSQL binary (cached for later runs), so th
 first boot takes ~30s. Open http://localhost:8080 once you see
 `Started UrlShortenerApplication` in the log.
 
+The dashboard and API require a login (see [Security](#security)). Unless you set
+`SPRING_SECURITY_USER_PASSWORD`, sign in as `user` with the password printed in the
+log line `Using generated security password: ...`.
+
 ### Option B - Full stack with Docker
 
 Start the backing services, then run the app against them with the `full` profile
@@ -244,6 +248,29 @@ Record your measured numbers here (hardware-dependent):
 | Redirect, warm cache (L1/L2)  | _TODO_     |     |     |     |                 |
 | Shorten, DB sequence          | _TODO_     |     |     |     | n/a             |
 | Shorten, KGS                  | _TODO_     |     |     |     | n/a             |
+
+## Security
+
+This is a **personal** shortener: anyone can follow a short link, but only the
+owner can create, list, edit or delete links.
+
+| Path | Access |
+|---|---|
+| `GET /{shortCode}` (redirects) | public |
+| `GET /actuator/health` | public, status only (details for the owner) |
+| everything else: dashboard, `/api/v1/**`, Swagger UI, metrics | owner login (HTTP Basic) |
+
+- **Owner account:** set `SPRING_SECURITY_USER_NAME` and `SPRING_SECURITY_USER_PASSWORD`.
+  With no password set, Spring Boot generates a random one at startup and logs it,
+  so there is never a known default. Always serve over HTTPS in production.
+- **Rate limiting** is per client IP. Behind a proxy or PaaS, the IP comes from
+  `X-Forwarded-For` only when the request arrives from a trusted internal proxy
+  (`server.forward-headers-strategy: native`); the raw header is never trusted.
+  `X-API-Key` gives a separate bucket only for keys listed in
+  `APP_RATELIMIT_API_KEYS`; other keys are ignored.
+- **Prometheus** scrapes with the owner login: copy
+  `monitoring/scrape-password.example` to `monitoring/scrape-password` (git-ignored)
+  and put the app password in it.
 
 ## Observability
 

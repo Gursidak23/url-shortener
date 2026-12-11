@@ -5,6 +5,12 @@ global:
 scrape_configs:
   - job_name: url-shortener
     metrics_path: /actuator/prometheus
+    # /actuator/prometheus requires the owner login (see README "Security").
+    # Copy monitoring/scrape-password.example to monitoring/scrape-password
+    # (git-ignored) and put the app's SPRING_SECURITY_USER_PASSWORD in it.
+    basic_auth:
+      username: user   # must match SPRING_SECURITY_USER_NAME (Spring Boot default: user)
+      password_file: /etc/prometheus/scrape-password
     static_configs:
       # When the app runs on the host (default profile), Prometheus (in a
       # container) reaches it via host.docker.internal. If you run the app as a
