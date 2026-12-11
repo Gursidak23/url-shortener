@@ -9,6 +9,12 @@ spring:
   # the 'full' profile; they are ignored under 'local' and overridden by 'docker'.
   profiles:
     active: local
+    # Managed services on Aiven (see application-aiven-*.yml). Pick one:
+    #   aiven       Kafka login with client certificates
+    #   aiven-sasl  Kafka login with username + password
+    group:
+      aiven: aiven-base, aiven-kafka-cert
+      aiven-sasl: aiven-base, aiven-kafka-sasl
   application:
     name: url-shortener
   datasource:

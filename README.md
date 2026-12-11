@@ -293,19 +293,30 @@ Postgres/Redis/Kafka via secrets. Add your live demo URL here once deployed.
 
 ### Full stack on Aiven's free tier
 
-The `aiven` profile ([`application-aiven.yml`](src/main/resources/application-aiven.yml))
-runs the complete design (Postgres, Valkey as the Redis L2 cache and rate limiter,
-and Kafka for click analytics) on Aiven's free services:
+Two profile groups run the complete design (Postgres, Valkey as the Redis L2 cache
+and rate limiter, and Kafka for click analytics) on Aiven's free services. They
+differ only in how the app logs in to Kafka:
+
+| `SPRING_PROFILES_ACTIVE` | Kafka login | Extra variables |
+|---|---|---|
+| `aiven` | client certificate (mutual TLS) | `KAFKA_ACCESS_CERT`, `KAFKA_ACCESS_KEY` |
+| `aiven-sasl` | username + password (SASL over TLS) | `KAFKA_USERNAME`, `KAFKA_PASSWORD`, optional `KAFKA_SASL_MECHANISM` (default `SCRAM-SHA-256`) |
+
+Shared settings live in [`application-aiven-base.yml`](src/main/resources/application-aiven-base.yml);
+the login settings in `application-aiven-kafka-cert.yml` and `application-aiven-kafka-sasl.yml`.
 
 1. In the Aiven console create free **PostgreSQL**, **Valkey** and **Kafka** services
    in the same region as your app host. In PostgreSQL's *Databases* tab add `urlshortener`.
 2. In the Kafka service's *Topics* tab create `click-events` with **2 partitions**
    (the free-tier maximum). The app also creates it on startup if it is missing.
-3. Deploy the Docker image (e.g. a Render web service) with
-   `SPRING_PROFILES_ACTIVE=aiven` and the environment variables listed at the top of
-   `application-aiven.yml`. The Kafka CA certificate, access certificate and access
-   key are pasted in as multi-line PEM values.
-4. On a 512 MB host, add `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75 -XX:+UseSerialGC -Xss512k`.
+3. In the Kafka service's connection information pick the login method. Both need the
+   **CA certificate**. Certificate login also needs the access certificate and key;
+   SASL shows its own port, user and password. Use the matching port in
+   `KAFKA_BOOTSTRAP_SERVERS`.
+4. Deploy the Docker image (e.g. a Render web service) with the profile from the table
+   and the variables listed at the top of `application-aiven-base.yml`. PEM values
+   (certificates, key) are pasted in whole, as multi-line values.
+5. On a 512 MB host, add `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75 -XX:+UseSerialGC -Xss512k`.
 
 Flyway creates the schema on first start. Check that `/actuator/health` shows `db`
 and `redis` as `UP`, then open a short link and confirm the click appears in
