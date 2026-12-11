@@ -1,0 +1,12 @@
+# Kafka login with Aiven client certificates (mutual TLS). Part of the "aiven" group.
+#
+#   KAFKA_ACCESS_CERT   contents of service.cert ("Access certificate")
+#   KAFKA_ACCESS_KEY    contents of service.key  ("Access key")
+spring:
+  kafka:
+    security:
+      protocol: SSL
+    ssl:
+      key-store-type: PEM
+      key-store-certificate-chain: ${KAFKA_ACCESS_CERT}
+      key-store-key: ${KAFKA_ACCESS_KEY}

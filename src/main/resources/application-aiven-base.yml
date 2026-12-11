@@ -1,21 +1,24 @@
-# Full stack on Aiven's free tier: PostgreSQL + Valkey (Redis-compatible) + Kafka.
+# Settings shared by both Aiven modes. Don't activate this profile directly:
+# use one of the groups defined in application.yml.
 #
-# Activate with SPRING_PROFILES_ACTIVE=aiven and set these environment variables
-# (all values come from each service's "Overview" page in the Aiven console):
+#   SPRING_PROFILES_ACTIVE=aiven        Kafka login with client certificates
+#   SPRING_PROFILES_ACTIVE=aiven-sasl   Kafka login with username + password (SASL)
+#
+# Environment variables (values come from each service's "Overview" page in the
+# Aiven console):
 #
 #   DATABASE_URL             jdbc:postgresql://HOST:PORT/urlshortener?sslmode=require
 #   DATABASE_USERNAME        avnadmin
 #   DATABASE_PASSWORD
 #   VALKEY_HOST, VALKEY_PORT, VALKEY_PASSWORD   (VALKEY_USERNAME defaults to "default")
-#   KAFKA_BOOTSTRAP_SERVERS  HOST:PORT
-#   KAFKA_CA_CERT            contents of ca.pem       (Kafka service, "CA certificate")
-#   KAFKA_ACCESS_CERT        contents of service.cert ("Access certificate")
-#   KAFKA_ACCESS_KEY         contents of service.key  ("Access key")
+#   KAFKA_BOOTSTRAP_SERVERS  HOST:PORT for the chosen login method (SASL uses its own port)
+#   KAFKA_CA_CERT            contents of ca.pem (Kafka service, "CA certificate")
 #   APP_BASE_URL             public URL of the deployed app
 #   SPRING_SECURITY_USER_NAME, SPRING_SECURITY_USER_PASSWORD   owner login (see README)
 #   APP_RATELIMIT_API_KEYS   optional comma-separated keys that get their own rate-limit bucket
 #
-# Kafka uses Aiven's default client-certificate (mutual TLS) authentication.
+# Plus the Kafka login variables listed in application-aiven-kafka-cert.yml or
+# application-aiven-kafka-sasl.yml.
 spring:
   datasource:
     url: ${DATABASE_URL}
@@ -34,14 +37,10 @@ spring:
         enabled: true
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
-    security:
-      protocol: SSL
     ssl:
+      # Aiven signs its brokers with a per-project CA: trusted in both modes.
       trust-store-type: PEM
       trust-store-certificates: ${KAFKA_CA_CERT}
-      key-store-type: PEM
-      key-store-certificate-chain: ${KAFKA_ACCESS_CERT}
-      key-store-key: ${KAFKA_ACCESS_KEY}
 
 app:
   analytics:
