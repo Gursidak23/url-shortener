@@ -264,6 +264,26 @@ docker run -p 8080:8080 --env-file .env url-shortener
 An example [`fly.toml`](fly.toml) shows a Fly.io deployment using managed
 Postgres/Redis/Kafka via secrets. Add your live demo URL here once deployed.
 
+### Full stack on Aiven's free tier
+
+The `aiven` profile ([`application-aiven.yml`](src/main/resources/application-aiven.yml))
+runs the complete design (Postgres, Valkey as the Redis L2 cache and rate limiter,
+and Kafka for click analytics) on Aiven's free services:
+
+1. In the Aiven console create free **PostgreSQL**, **Valkey** and **Kafka** services
+   in the same region as your app host. In PostgreSQL's *Databases* tab add `urlshortener`.
+2. In the Kafka service's *Topics* tab create `click-events` with **2 partitions**
+   (the free-tier maximum). The app also creates it on startup if it is missing.
+3. Deploy the Docker image (e.g. a Render web service) with
+   `SPRING_PROFILES_ACTIVE=aiven` and the environment variables listed at the top of
+   `application-aiven.yml`. The Kafka CA certificate, access certificate and access
+   key are pasted in as multi-line PEM values.
+4. On a 512 MB host, add `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75 -XX:+UseSerialGC -Xss512k`.
+
+Flyway creates the schema on first start. Check that `/actuator/health` shows `db`
+and `redis` as `UP`, then open a short link and confirm the click appears in
+`/api/v1/stats/{code}` (that path goes through Kafka).
+
 ## Project layout
 
 - `codec/` - Base62 encode/decode

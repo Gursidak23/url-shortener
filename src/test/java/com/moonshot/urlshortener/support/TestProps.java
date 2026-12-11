@@ -11,6 +11,10 @@ public final class TestProps {
     }
 
     public static AppProperties defaults() {
+        return withAnalytics(new AppProperties.Analytics("click-events", 3, (short) 1));
+    }
+
+    public static AppProperties withAnalytics(AppProperties.Analytics analytics) {
         return new AppProperties(
                 "http://localhost:8080",
                 new AppProperties.Idgen("db", new AppProperties.Idgen.Kgs(1000, "kgs:counter")),
@@ -20,7 +24,7 @@ public final class TestProps {
                         new AppProperties.Cache.L1(1000, 300),
                         new AppProperties.Cache.L2(3600, 60)),
                 new AppProperties.Sharding(150, List.of("shard-0", "shard-1", "shard-2")),
-                new AppProperties.Analytics("click-events"),
+                analytics,
                 new AppProperties.Bloom(1000, 0.01));
     }
 }

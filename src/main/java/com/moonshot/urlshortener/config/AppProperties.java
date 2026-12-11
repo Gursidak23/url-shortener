@@ -64,7 +64,9 @@ public record AppProperties(
     }
 
     public record Analytics(
-            @DefaultValue("click-events") String topic) {
+            @DefaultValue("click-events") String topic,
+            @DefaultValue("3") int partitions,
+            @DefaultValue("1") short replicas) {
     }
 
     public record Bloom(

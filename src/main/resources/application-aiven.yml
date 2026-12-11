@@ -1,0 +1,47 @@
+# Full stack on Aiven's free tier: PostgreSQL + Valkey (Redis-compatible) + Kafka.
+#
+# Activate with SPRING_PROFILES_ACTIVE=aiven and set these environment variables
+# (all values come from each service's "Overview" page in the Aiven console):
+#
+#   DATABASE_URL             jdbc:postgresql://HOST:PORT/urlshortener?sslmode=require
+#   DATABASE_USERNAME        avnadmin
+#   DATABASE_PASSWORD
+#   VALKEY_HOST, VALKEY_PORT, VALKEY_PASSWORD   (VALKEY_USERNAME defaults to "default")
+#   KAFKA_BOOTSTRAP_SERVERS  HOST:PORT
+#   KAFKA_CA_CERT            contents of ca.pem       (Kafka service, "CA certificate")
+#   KAFKA_ACCESS_CERT        contents of service.cert ("Access certificate")
+#   KAFKA_ACCESS_KEY         contents of service.key  ("Access key")
+#   APP_BASE_URL             public URL of the deployed app
+#
+# Kafka uses Aiven's default client-certificate (mutual TLS) authentication.
+spring:
+  datasource:
+    url: ${DATABASE_URL}
+    username: ${DATABASE_USERNAME}
+    password: ${DATABASE_PASSWORD}
+    hikari:
+      # Free-tier Postgres allows few connections; leave room for other clients.
+      maximum-pool-size: 5
+  data:
+    redis:
+      host: ${VALKEY_HOST}
+      port: ${VALKEY_PORT}
+      username: ${VALKEY_USERNAME:default}
+      password: ${VALKEY_PASSWORD}
+      ssl:
+        enabled: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
+    security:
+      protocol: SSL
+    ssl:
+      trust-store-type: PEM
+      trust-store-certificates: ${KAFKA_CA_CERT}
+      key-store-type: PEM
+      key-store-certificate-chain: ${KAFKA_ACCESS_CERT}
+      key-store-key: ${KAFKA_ACCESS_KEY}
+
+app:
+  analytics:
+    # Aiven's free Kafka allows at most 2 partitions per topic.
+    partitions: 2
