@@ -31,6 +31,12 @@
       <a href="#/links" data-route="links">Links</a>
     </nav>
 
+    <div class="account" id="account" hidden>
+      <span class="account__name" id="accountName"></span>
+      <span class="account__role" id="accountRole" hidden>admin</span>
+      <button type="button" class="account__out" id="signOut">Sign out</button>
+    </div>
+
     <div class="topbar__tools">
       <button type="button" class="iconbtn themebtn" id="themeToggle" aria-pressed="false" aria-label="Dark theme" title="Dark theme">
         <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path class="themebtn__half" d="M8 2.5a5.5 5.5 0 0 0 0 11z"/></svg>
@@ -47,6 +53,53 @@
   </header>
 
   <main id="main">
+    <!-- ======================= Sign in ======================= -->
+    <section class="view auth" data-view="auth" aria-labelledby="auth-h" hidden>
+      <header class="auth__intro">
+        <h1 class="slogan" id="auth-h" tabindex="-1">
+          <span class="slogan__long">Long in.</span>
+          <span class="slogan__short">Short out.</span>
+        </h1>
+        <p class="lede">Sign in to shorten links and see who clicks them. People you send a short link to don't need an account.</p>
+      </header>
+
+      <div class="auth__panel">
+        <div class="filters auth__modes" id="authModes">
+          <button type="button" data-auth-mode="signin" aria-pressed="true">Sign in</button>
+          <button type="button" data-auth-mode="signup" aria-pressed="false">Create account</button>
+        </div>
+
+        <form class="engine authbox" id="authForm" novalidate>
+          <div class="authbox__field">
+            <label class="intake__label" for="authUser">Username</label>
+            <input class="intake__input authbox__input" id="authUser" name="username" type="text"
+                   autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" required
+                   aria-describedby="authUserHelp authMsg" />
+            <p class="authbox__help" id="authUserHelp" hidden>3 to 32 characters: letters, digits, dots, dashes or underscores.</p>
+          </div>
+          <div class="authbox__field">
+            <label class="intake__label" for="authPass">Password</label>
+            <input class="intake__input authbox__input" id="authPass" name="password" type="password"
+                   autocomplete="current-password" maxlength="72" required aria-describedby="authPassHelp authMsg" />
+            <p class="authbox__help" id="authPassHelp" hidden>At least 10 characters.</p>
+          </div>
+          <div class="authbox__field" id="inviteField" hidden>
+            <label class="intake__label" for="authInvite">Invite code</label>
+            <input class="intake__input authbox__input" id="authInvite" name="invite" type="text"
+                   autocomplete="off" spellcheck="false" maxlength="200" aria-describedby="authMsg" />
+          </div>
+          <label class="authbox__check" id="rememberField">
+            <input type="checkbox" id="authRemember" checked />
+            Keep me signed in on this device for 30 days
+          </label>
+          <p class="intake__msg authbox__msg" id="authMsg" aria-live="polite"></p>
+          <button class="btn btn--press authbox__submit" id="authSubmit" type="submit">
+            <span id="authSubmitLabel">Sign in</span>
+          </button>
+        </form>
+      </div>
+    </section>
+
     <!-- ======================= Compress ======================= -->
     <section class="view" data-view="compress" aria-labelledby="compress-h">
       <header class="intro">

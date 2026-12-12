@@ -11,9 +11,10 @@ public record UrlMetadataResponse(
         boolean custom,
         boolean expired,
         Instant createdAt,
-        Instant expiresAt) {
+        Instant expiresAt,
+        String owner) {
 
-    public static UrlMetadataResponse from(UrlMapping mapping, Instant now, String baseUrl) {
+    public static UrlMetadataResponse from(UrlMapping mapping, Instant now, String baseUrl, String owner) {
         return new UrlMetadataResponse(
                 mapping.getShortCode(),
                 baseUrl + "/" + mapping.getShortCode(),
@@ -21,6 +22,7 @@ public record UrlMetadataResponse(
                 mapping.isCustom(),
                 mapping.isExpired(now),
                 mapping.getCreatedAt(),
-                mapping.getExpiresAt());
+                mapping.getExpiresAt(),
+                owner);
     }
 }

@@ -3,6 +3,7 @@
 
 import { api } from "./api.js";
 import { identitySvg } from "./identity.js";
+import { otherOwner } from "./session.js";
 import {
   $, escapeHtml, fmtDate, fmtNumber, fmtRelative, hostAndPath, shortUrlHtml, copyText, confirmButton, toast,
 } from "./format.js";
@@ -77,7 +78,8 @@ function visibleItems() {
   const q = state.query;
   return state.items
     .filter(FILTERS[state.filter])
-    .filter((it) => !q || it.shortCode.toLowerCase().includes(q) || it.longUrl.toLowerCase().includes(q))
+    .filter((it) => !q || it.shortCode.toLowerCase().includes(q) || it.longUrl.toLowerCase().includes(q)
+      || (otherOwner(it.owner) || "").includes(q))
     .sort(SORTS[state.sort]);
 }
 
@@ -127,6 +129,7 @@ function row(it) {
   const { host, rest } = hostAndPath(it.longUrl);
   const status = expiryStatus(it);
   const shortDisplay = it.shortUrl.replace(/^https?:\/\//, "");
+  const owner = otherOwner(it.owner);
 
   return `
   <li class="linkrow" data-code="${code}">
@@ -134,6 +137,7 @@ function row(it) {
     <div class="linkrow__main">
       <a class="linkrow__short mono" href="${href}" aria-label="${escapeHtml(shortDisplay)}">${shortUrlHtml(it.shortUrl)}</a>
       <span class="linkrow__dest" title="${escapeHtml(it.longUrl)}"><span class="linkrow__host">${escapeHtml(host)}</span><span class="linkrow__path">${escapeHtml(rest)}</span></span>
+      ${owner ? `<span class="linkrow__owner">by ${escapeHtml(owner)}</span>` : ""}
     </div>
     <div class="linkrow__clicks num"><span class="linkrow__k">Clicks</span>${fmtNumber(it.clickCount)}</div>
     <div class="linkrow__when" title="${escapeHtml(fmtDate(it.createdAt))}"><span class="linkrow__k">Created</span>${escapeHtml(fmtRelative(it.createdAt))}</div>

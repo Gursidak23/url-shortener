@@ -138,7 +138,7 @@ a { color: inherit; }
   width: min(var(--page), 100% - 2 * var(--s5));
   margin: 0 auto;
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto 1fr auto auto;
   align-items: center;
   gap: var(--s6);
   padding: var(--s4) 0;
@@ -916,7 +916,7 @@ legend.label { padding: 0; }
 @media (max-width: 759px) {
   .topbar { grid-template-columns: 1fr auto; gap: var(--s3); row-gap: 0; padding-bottom: 0; }
   .brand__name { font-size: 17px; }
-  .nav { grid-column: 1 / -1; grid-row: 2; margin: var(--s2) -10px 0; }
+  .nav { grid-column: 1; grid-row: 2; margin: var(--s2) -10px 0; }
   .nav a[aria-current="page"]::after { bottom: -1px; }
   .topbar__tools { gap: var(--s3); }
   .health #healthText { display: none; }
@@ -1068,3 +1068,65 @@ legend.label { padding: 0; }
 .themebtn svg { width: 16px; height: 16px; }
 .themebtn__half { fill: currentColor; stroke: none; }
 .themebtn[aria-pressed="true"] svg { transform: scaleX(-1); }
+
+
+/* ------------------------------ accounts ------------------------------ */
+
+/* Until the server says who is signed in, show neither the app nor the sign-in form. */
+body:not([data-auth]) main,
+body:not([data-auth]) .nav { visibility: hidden; }
+body[data-auth="out"] .nav,
+body[data-auth="out"] #soundToggle { display: none; }
+
+/* Fixed tracks, so hiding the menu or the account (signed out) doesn't shift the tools. */
+.topbar__tools { grid-column: -2 / -1; grid-row: 1; }
+.account { grid-column: 3; grid-row: 1; display: flex; align-items: baseline; gap: var(--s2); font-size: 14px; min-width: 0; }
+.account__name {
+  font-weight: 600; color: var(--ink);
+  max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.account__role { font-size: 12px; color: var(--ink-3); }
+.account__out {
+  border: 0; background: none; padding: 4px 2px; cursor: pointer;
+  font-size: 14px; color: var(--ink-2);
+  text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 3px;
+}
+.account__out:hover { color: var(--ink); text-decoration-color: var(--ink); }
+.account__out:disabled { cursor: progress; opacity: 0.6; }
+
+/* Sign-in screen: the slogan on the left, the form set into the same enamel
+   housing as the press on the right. */
+.auth {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 420px);
+  gap: var(--s8);
+  align-items: start;
+  padding-top: var(--s6);
+}
+.auth .slogan { white-space: normal; font-size: clamp(48px, 6.4vw, 96px); }
+.auth .slogan span { display: block; }
+.auth .slogan__short { margin-left: 0; margin-top: 0.06em; }
+.auth .lede { margin-top: var(--s5); max-width: 34ch; }
+
+.auth__modes { margin-bottom: var(--s3); }
+.authbox { padding: var(--s5) var(--s5) var(--s5); display: flex; flex-direction: column; gap: var(--s4); }
+.authbox__field { display: flex; flex-direction: column; }
+.authbox__input { flex: none; width: 100%; height: 46px; }
+.authbox__input[aria-invalid="true"] { box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.28), 0 0 0 2px #e0563f; }
+.authbox__help { margin: 6px 0 0 2px; font-size: 13px; color: var(--steel-text); }
+.authbox__check {
+  display: flex; align-items: center; gap: var(--s2);
+  font-size: 14px; color: var(--enamel-text); cursor: pointer;
+}
+.authbox__check input { width: 16px; height: 16px; margin: 0; accent-color: var(--signal); }
+.authbox__msg:not(:empty) { margin-top: 0; }
+.authbox__submit { width: 100%; }
+
+.linkrow__owner { font-size: 13px; color: var(--ink-3); }
+
+@media (max-width: 759px) {
+  .auth { grid-template-columns: minmax(0, 1fr); gap: var(--s6); padding-top: 0; }
+  .account { grid-column: 2; grid-row: 2; margin-top: var(--s2); }
+  .account__name { max-width: 14ch; }
+  .authbox { padding: var(--s4); }
+}

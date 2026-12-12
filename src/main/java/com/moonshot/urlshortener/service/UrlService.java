@@ -18,9 +18,12 @@ import com.moonshot.urlshortener.exception.AliasAlreadyExistsException;
 import com.moonshot.urlshortener.exception.InvalidUrlException;
 import com.moonshot.urlshortener.exception.NotFoundException;
 import com.moonshot.urlshortener.idgen.IdGenerator;
+import com.moonshot.urlshortener.domain.AppUser;
+import com.moonshot.urlshortener.repository.AppUserRepository;
 import com.moonshot.urlshortener.repository.ClickRecordRepository;
 import com.moonshot.urlshortener.repository.UrlMappingRepository;
 import com.moonshot.urlshortener.repository.UrlStatsRepository;
+import com.moonshot.urlshortener.security.Viewer;
 import com.moonshot.urlshortener.util.UrlValidator;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
@@ -43,11 +46,12 @@ public class UrlService {
     private final AliasBloomFilter aliasBloomFilter;
     private final UrlStatsRepository statsRepository;
     private final ClickRecordRepository clickRepository;
+    private final AppUserRepository userRepository;
 
     public UrlService(UrlMappingRepository repository, IdGenerator idGenerator,
                       AppProperties properties, UrlCacheService cache,
                       AliasBloomFilter aliasBloomFilter, UrlStatsRepository statsRepository,
-                      ClickRecordRepository clickRepository) {
+                      ClickRecordRepository clickRepository, AppUserRepository userRepository) {
         this.repository = repository;
         this.idGenerator = idGenerator;
         this.properties = properties;
@@ -55,10 +59,12 @@ public class UrlService {
         this.aliasBloomFilter = aliasBloomFilter;
         this.statsRepository = statsRepository;
         this.clickRepository = clickRepository;
+        this.userRepository = userRepository;
     }
 
+    /** Creates a link owned by {@code ownerId}. */
     @Transactional
-    public UrlMapping shorten(String url, String customAlias, Instant expiresAt) {
+    public UrlMapping shorten(String url, String customAlias, Instant expiresAt, Long ownerId) {
         if (!UrlValidator.isValid(url)) {
             throw new InvalidUrlException(url);
         }
@@ -80,7 +86,7 @@ public class UrlService {
             code = Base62Codec.encode(idGenerator.nextId());
         }
 
-        UrlMapping mapping = new UrlMapping(code, url.trim(), Instant.now(), expiresAt, custom);
+        UrlMapping mapping = new UrlMapping(code, url.trim(), Instant.now(), expiresAt, custom, ownerId);
         UrlMapping saved;
         try {
             saved = repository.saveAndFlush(mapping);
@@ -104,11 +110,11 @@ public class UrlService {
      * Changes a link's destination and/or expiry. The short code never changes.
      * The shared caches are refreshed after commit; another instance's L1 entry
      * can still serve the previous destination until its TTL (app.cache.l1) runs out.
+     * Someone else's link is reported as not found.
      */
     @Transactional
-    public UrlMapping update(String shortCode, String url, Instant expiresAt, boolean removeExpiry) {
-        UrlMapping mapping = repository.findByShortCode(shortCode)
-                .orElseThrow(() -> new NotFoundException(shortCode));
+    public UrlMapping update(String shortCode, String url, Instant expiresAt, boolean removeExpiry, Viewer viewer) {
+        UrlMapping mapping = findAccessible(shortCode, viewer);
         if (url != null) {
             if (!UrlValidator.isValid(url)) {
                 throw new InvalidUrlException(url);
@@ -129,12 +135,12 @@ public class UrlService {
      * Deletes a link together with its click total and click log, so a later
      * link reusing the code starts from zero. The caches are evicted after
      * commit; the Bloom filter keeps the code, which only costs one extra
-     * existence query if the alias is requested again.
+     * existence query if the alias is requested again. Someone else's link is
+     * reported as not found.
      */
     @Transactional
-    public void delete(String shortCode) {
-        UrlMapping mapping = repository.findByShortCode(shortCode)
-                .orElseThrow(() -> new NotFoundException(shortCode));
+    public void delete(String shortCode, Viewer viewer) {
+        UrlMapping mapping = findAccessible(shortCode, viewer);
         clickRepository.deleteByCode(shortCode);
         statsRepository.deleteById(shortCode);
         repository.delete(mapping);
@@ -181,23 +187,46 @@ public class UrlService {
         }
     }
 
-    /** Returns the mapping regardless of expiry (used by the metadata endpoint). */
+    /**
+     * Returns the mapping regardless of expiry, if {@code viewer} may see it. Other
+     * people's links are indistinguishable from missing ones, so codes can't be probed.
+     */
     @Transactional(readOnly = true)
-    public Optional<UrlMapping> getMapping(String shortCode) {
-        return repository.findByShortCode(shortCode);
+    public Optional<UrlMapping> getMapping(String shortCode, Viewer viewer) {
+        return repository.findByShortCode(shortCode).filter(m -> viewer.canAccess(m.getOwnerId()));
+    }
+
+    private UrlMapping findAccessible(String shortCode, Viewer viewer) {
+        return getMapping(shortCode, viewer).orElseThrow(() -> new NotFoundException(shortCode));
+    }
+
+    /** Username of the link's owner, or null for a link without one. */
+    @Transactional(readOnly = true)
+    public String ownerName(UrlMapping mapping) {
+        return mapping.getOwnerId() == null ? null
+                : userRepository.findById(mapping.getOwnerId()).map(AppUser::getUsername).orElse(null);
     }
 
     /**
      * Returns the most recently created links (newest first) with their click
-     * stats merged in - powers the dashboard UI's "recent links" table.
+     * stats merged in - powers the dashboard UI's "recent links" table. The admin
+     * gets everyone's links, anyone else only their own.
      */
     @Transactional(readOnly = true)
-    public List<UrlListItemResponse> listRecent(int limit) {
+    public List<UrlListItemResponse> listRecent(int limit, Viewer viewer) {
         int capped = Math.min(Math.max(limit, 1), 200);
         Instant now = Instant.now();
-        List<UrlMapping> mappings = repository
-                .findAllByOrderByCreatedAtDesc(PageRequest.of(0, capped))
+        PageRequest page = PageRequest.of(0, capped);
+        List<UrlMapping> mappings = (viewer.admin()
+                ? repository.findAllByOrderByCreatedAtDesc(page)
+                : repository.findAllByOwnerIdOrderByCreatedAtDesc(viewer.userId(), page))
                 .getContent();
+
+        Map<Long, String> ownerNames = new HashMap<>();
+        for (AppUser user : userRepository.findAllById(mappings.stream()
+                .map(UrlMapping::getOwnerId).filter(java.util.Objects::nonNull).distinct().toList())) {
+            ownerNames.put(user.getId(), user.getUsername());
+        }
 
         Map<String, UrlStats> statsByCode = new HashMap<>();
         for (UrlStats stats : statsRepository.findAllById(
@@ -217,7 +246,8 @@ public class UrlService {
                     mapping.getCreatedAt(),
                     mapping.getExpiresAt(),
                     stats == null ? 0L : stats.getClickCount(),
-                    stats == null ? null : stats.getLastAccessed());
+                    stats == null ? null : stats.getLastAccessed(),
+                    mapping.getOwnerId() == null ? null : ownerNames.get(mapping.getOwnerId()));
         }).toList();
     }
 

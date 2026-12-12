@@ -4,6 +4,7 @@ import java.time.Instant;
 
 /**
  * A row in the "recent links" dashboard: the mapping plus its merged click stats.
+ * {@code owner} is the creator's username (null for links older than accounts).
  */
 public record UrlListItemResponse(
         String shortCode,
@@ -14,5 +15,6 @@ public record UrlListItemResponse(
         Instant createdAt,
         Instant expiresAt,
         long clickCount,
-        Instant lastAccessed) {
+        Instant lastAccessed,
+        String owner) {
 }

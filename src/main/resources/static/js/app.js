@@ -10,11 +10,16 @@ import { $ } from "./format.js";
 import { initCompress, showCompress, refreshRecent } from "./compress.js";
 import { initLinks, showLinks, refreshLinks } from "./links.js";
 import { showDetail, refreshDetail, leaveDetail } from "./detail.js";
+import { initAuth, showAuth } from "./auth.js";
+import { session, setSession } from "./session.js";
 
 const REFRESH_MS = 10_000;
 const HEALTH_MS = 30_000;
 
 let current = null;
+// True once the signed-in app has been shown. Signing in after that reloads
+// the page, so nothing loaded for one account can show up for another.
+let started = false;
 
 function parseRoute() {
   const hash = window.location.hash.replace(/^#/, "") || "/";
@@ -25,6 +30,7 @@ function parseRoute() {
 }
 
 function route() {
+  if (!session.signedIn) return;
   const next = parseRoute();
   const changedView = !current || current.view !== next.view;
   if (current && current.view === "detail" && (next.view !== "detail" || next.code !== current.code)) {
@@ -95,10 +101,62 @@ function initSound() {
 
 // One timer for whichever view is visible; paused while the tab is hidden.
 function tick() {
-  if (document.hidden || !current) return;
+  if (document.hidden || !current || !session.signedIn) return;
   if (current.view === "links") refreshLinks();
   else if (current.view === "detail") refreshDetail();
   else refreshRecent();
+}
+
+function showAccount() {
+  document.body.dataset.auth = session.signedIn ? "in" : "out";
+  $("account").hidden = !session.signedIn;
+  $("accountName").textContent = session.username || "";
+  $("accountRole").hidden = !session.admin;
+}
+
+function signedOut(s, message) {
+  setSession(null);
+  current = null;
+  showAccount();
+  showAuth(s, message);
+}
+
+function signedIn(s) {
+  if (started) {
+    window.location.reload();
+    return;
+  }
+  setSession(s);
+  showAccount();
+  started = true;
+  current = null;
+  route();
+  if (document.activeElement === document.body || document.activeElement?.closest("#authForm")) {
+    $("compress-h").focus({ preventScroll: true });
+  }
+}
+
+async function signOut() {
+  const btn = $("signOut");
+  btn.disabled = true;
+  try {
+    await api.logout();
+  } catch {
+    // Still leave: the reload below asks the server again who is signed in.
+  }
+  window.location.reload();
+}
+
+async function boot() {
+  let s = null;
+  try {
+    s = await api.session();
+  } catch (err) {
+    signedOut(null, err.message);
+    return;
+  }
+  if (s.signedIn) signedIn(s);
+  else signedOut(s);
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -107,8 +165,15 @@ document.addEventListener("DOMContentLoaded", () => {
   initSound();
   initCompress();
   initLinks();
+  initAuth({ onSignedIn: signedIn });
+  $("signOut").addEventListener("click", signOut);
   window.addEventListener("hashchange", route);
-  route();
+  // Any API call answering 401 means the session ended (and no remember-me cookie
+  // brought it back): show the sign-in screen, keeping the current address.
+  window.addEventListener("auth:required", () => {
+    if (session.signedIn) signedOut(null, "You've been signed out. Sign in again to continue.");
+  });
+  boot();
 
   checkHealth();
   setInterval(checkHealth, HEALTH_MS);

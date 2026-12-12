@@ -21,3 +21,9 @@ Thumbs.db
 
 # Prometheus scrape credential (copy from scrape-password.example)
 monitoring/scrape-password
+
+# Deployment secrets
+render.env
+*.pem
+service.cert
+service.key

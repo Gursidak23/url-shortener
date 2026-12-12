@@ -19,6 +19,13 @@ public interface UrlMappingRepository extends JpaRepository<UrlMapping, Long> {
 
     Page<UrlMapping> findAllByOrderByCreatedAtDesc(Pageable pageable);
 
+    Page<UrlMapping> findAllByOwnerIdOrderByCreatedAtDesc(Long ownerId, Pageable pageable);
+
+    /** Hands links created before accounts existed to the admin. */
+    @Modifying
+    @Query("update UrlMapping u set u.ownerId = :ownerId where u.ownerId is null")
+    int claimUnowned(@Param("ownerId") Long ownerId);
+
     @Modifying
     @Query("delete from UrlMapping u where u.expiresAt is not null and u.expiresAt < :now")
     int deleteExpired(@Param("now") Instant now);

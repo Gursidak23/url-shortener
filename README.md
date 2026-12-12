@@ -110,9 +110,10 @@ The first run downloads a small PostgreSQL binary (cached for later runs), so th
 first boot takes ~30s. Open http://localhost:8080 once you see
 `Started UrlShortenerApplication` in the log.
 
-The dashboard and API require a login (see [Security](#security)). Unless you set
-`SPRING_SECURITY_USER_PASSWORD`, sign in as `user` with the password printed in the
-log line `Using generated security password: ...`.
+The web app opens on a sign-in screen (see [Security](#security)). Create an account
+there, or sign in as the admin: `user` unless you set `SPRING_SECURITY_USER_NAME`,
+with `SPRING_SECURITY_USER_PASSWORD`, or the password printed in the log line
+`No SPRING_SECURITY_USER_PASSWORD set. Admin 'user' password for this run: ...`.
 
 ### Option B - Full stack with Docker
 
@@ -135,9 +136,14 @@ On macOS / Linux, `FULL_STACK=1 ./run.sh` does both steps for you.
 
 ### 3) Try it
 
+The API needs an account. Scripts send it with every request as `-u name:password`
+(any account works; the examples use the admin).
+
 ```bash
+AUTH='user:your-admin-password'
+
 # Create a short URL
-curl -s -X POST http://localhost:8080/api/v1/urls \
+curl -u "$AUTH" -s -X POST http://localhost:8080/api/v1/urls \
   -H 'Content-Type: application/json' \
   -d '{"url":"https://example.com/some/long/path"}'
 
@@ -147,32 +153,32 @@ curl -s -X POST http://localhost:8080/api/v1/urls \
 curl -i http://localhost:8080/1Az9...
 
 # Custom alias
-curl -s -X POST http://localhost:8080/api/v1/urls \
+curl -u "$AUTH" -s -X POST http://localhost:8080/api/v1/urls \
   -H 'Content-Type: application/json' \
   -d '{"url":"https://example.com","customAlias":"mybrand"}'
 
 # List recent links, newest first (also powers the web dashboard)
-curl -s http://localhost:8080/api/v1/urls
+curl -u "$AUTH" -s http://localhost:8080/api/v1/urls
 
 # Analytics for a code
-curl -s http://localhost:8080/api/v1/stats/mybrand
+curl -u "$AUTH" -s http://localhost:8080/api/v1/stats/mybrand
 
 # Daily clicks + referrer / device / browser breakdowns (days: 1-90)
-curl -s "http://localhost:8080/api/v1/stats/mybrand/activity?days=30"
+curl -u "$AUTH" -s "http://localhost:8080/api/v1/stats/mybrand/activity?days=30"
 
 # Change the destination and/or expiry (the short code never changes)
-curl -s -X PATCH http://localhost:8080/api/v1/urls/mybrand \
+curl -u "$AUTH" -s -X PATCH http://localhost:8080/api/v1/urls/mybrand \
   -H 'Content-Type: application/json' \
   -d '{"url":"https://example.com/new","removeExpiry":true}'
 
 # QR code for the short URL (SVG)
-curl -s http://localhost:8080/api/v1/urls/mybrand/qr > mybrand.svg
+curl -u "$AUTH" -s http://localhost:8080/api/v1/urls/mybrand/qr > mybrand.svg
 
 # Delete a link together with its click history (204)
-curl -s -X DELETE http://localhost:8080/api/v1/urls/mybrand
+curl -u "$AUTH" -s -X DELETE http://localhost:8080/api/v1/urls/mybrand
 
 # Which shard owns a code (consistent hashing demo)
-curl -s http://localhost:8080/api/v1/admin/shard/mybrand
+curl -u "$AUTH" -s http://localhost:8080/api/v1/admin/shard/mybrand
 ```
 
 ## Web app
@@ -251,26 +257,55 @@ Record your measured numbers here (hardware-dependent):
 
 ## Security
 
-This is a **personal** shortener: anyone can follow a short link, but only the
-owner can create, list, edit or delete links.
+Anyone can follow a short link. Creating and managing links needs an account:
+people sign up in the web app, and each account sees and manages **only its own
+links**. Another account's link answers 404, so codes can't be probed. One admin
+account sees everyone's links (with the owner's name) and alone reaches metrics
+and the admin endpoints.
 
 | Path | Access |
 |---|---|
 | `GET /{shortCode}` (redirects) | public |
-| `GET /actuator/health` | public, status only (details for the owner) |
-| everything else: dashboard, `/api/v1/**`, Swagger UI, metrics | owner login (HTTP Basic) |
+| `GET /actuator/health` | public, status only (details for the admin) |
+| the web app's files, `GET /api/v1/auth/session`, `POST /api/v1/auth/login`, `POST /api/v1/auth/signup` | public |
+| `/api/v1/urls/**`, `/api/v1/stats/**`, Swagger UI | any signed-in account (own links; admin: all) |
+| `/api/v1/admin/**`, `/actuator/**` (except health) | admin only |
 
-- **Owner account:** set `SPRING_SECURITY_USER_NAME` and `SPRING_SECURITY_USER_PASSWORD`.
-  With no password set, Spring Boot generates a random one at startup and logs it,
-  so there is never a known default. Always serve over HTTPS in production.
+- **Admin account:** set `SPRING_SECURITY_USER_NAME` and `SPRING_SECURITY_USER_PASSWORD`.
+  It is created on first start and its password re-applied on every start, so changing
+  the variable and restarting changes the password. Links created before accounts
+  existed are given to the admin. With no password set, a random one is generated and
+  logged, so there is never a known default.
+- **Sign-up:** open by default. Set `APP_ACCOUNTS_INVITE_CODE` to require a code you
+  hand out, or `APP_ACCOUNTS_SIGNUP_ENABLED=false` to close it (existing accounts keep
+  working). Usernames are 3-32 characters (letters, digits, `.`, `-`, `_`, stored
+  lower-case); passwords are 10-72 characters, stored as BCrypt hashes.
+- **Sessions:** the web app signs in through `/api/v1/auth/*` and gets an HttpOnly,
+  SameSite=Lax session cookie, plus a 30-day "keep me signed in" cookie when ticked.
+  That cookie matters on hosts that sleep or restart the app: sessions live in memory,
+  and it signs people straight back in. It is signed with `APP_ACCOUNTS_REMEMBER_ME_KEY`
+  (any long random string); if unset, a key is derived from the admin password, so
+  changing that password signs everyone out. Changing an account's password ends its
+  remembered sign-ins. Sign out with `POST /api/v1/auth/logout`.
+- **CSRF:** cookie-authenticated requests that change data must echo the readable
+  `XSRF-TOKEN` cookie in an `X-XSRF-TOKEN` header (the web app does this).
+- **Scripts and the API:** HTTP Basic still works on every request
+  (`curl -u name:password ...`). Those requests carry no cookies, so they need no CSRF
+  token. 401 responses carry no `WWW-Authenticate` challenge, so browsers never show
+  their own password pop-up.
+- **Brute force:** after 10 failed sign-ins for one username from one address (or 50
+  from one address) in 15 minutes, that address must wait; at most
+  `APP_ACCOUNTS_SIGNUPS_PER_HOUR` (default 10) new accounts per address per hour. Counts
+  are in memory, per instance.
 - **Rate limiting** is per client IP. Behind a proxy or PaaS, the IP comes from
   `X-Forwarded-For` only when the request arrives from a trusted internal proxy
   (`server.forward-headers-strategy: native`); the raw header is never trusted.
   `X-API-Key` gives a separate bucket only for keys listed in
   `APP_RATELIMIT_API_KEYS`; other keys are ignored.
-- **Prometheus** scrapes with the owner login: copy
+- **Prometheus** scrapes with the admin login: copy
   `monitoring/scrape-password.example` to `monitoring/scrape-password` (git-ignored)
-  and put the app password in it.
+  and put the admin password in it.
+- Always serve over HTTPS in production (cookies are marked Secure automatically there).
 
 ## Observability
 
