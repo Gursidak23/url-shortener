@@ -4,6 +4,7 @@
 
 import { api } from "./api.js";
 import { identitySvg } from "./identity.js";
+import { otherOwner } from "./session.js";
 import { openQr } from "./qr.js";
 import { armOrDelete, forgetLink } from "./links.js";
 import {
@@ -68,7 +69,9 @@ export function leaveDetail() {
 
 // One plain sentence about where the link stands, instead of status badges.
 function metaLine(meta) {
-  const created = `${meta.custom ? "Custom alias, created" : "Created"} ${escapeHtml(fmtDate(meta.createdAt))}.`;
+  const owner = otherOwner(meta.owner);
+  const by = owner ? ` by <strong>${escapeHtml(owner)}</strong>` : "";
+  const created = `${meta.custom ? "Custom alias, created" : "Created"} ${escapeHtml(fmtDate(meta.createdAt))}${by}.`;
   let expiry;
   if (!meta.expiresAt) expiry = `<span class="status--none">Never expires.</span>`;
   else if (meta.expired) expiry = `<span class="status--expired">Expired ${escapeHtml(fmtDate(meta.expiresAt))}; visits now get a 404.</span>`;

@@ -11,6 +11,7 @@ import com.moonshot.urlshortener.dto.UrlListItemResponse;
 import com.moonshot.urlshortener.dto.UrlMetadataResponse;
 import com.moonshot.urlshortener.exception.NotFoundException;
 import com.moonshot.urlshortener.qr.QrCodeRenderer;
+import com.moonshot.urlshortener.security.AccountPrincipal;
 import com.moonshot.urlshortener.service.UrlService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -19,6 +20,7 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -31,7 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/urls")
-@Tag(name = "URLs", description = "Create and inspect short URLs")
+@Tag(name = "URLs", description = "Create and manage your short URLs (the admin sees everyone's)")
 public class ShortenController {
 
     private final UrlService urlService;
@@ -44,46 +46,52 @@ public class ShortenController {
 
     @PostMapping
     @Operation(summary = "Create a short URL")
-    public ResponseEntity<ShortenResponse> shorten(@Valid @RequestBody ShortenRequest request) {
-        UrlMapping mapping = urlService.shorten(request.url(), request.customAlias(), request.expiresAt());
+    public ResponseEntity<ShortenResponse> shorten(@Valid @RequestBody ShortenRequest request,
+                                                   @AuthenticationPrincipal AccountPrincipal me) {
+        UrlMapping mapping = urlService.shorten(request.url(), request.customAlias(), request.expiresAt(), me.getId());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ShortenResponse.from(mapping, urlService.baseUrl()));
     }
 
     @GetMapping
-    @Operation(summary = "List recently created short URLs (newest first)")
-    public List<UrlListItemResponse> list(@RequestParam(defaultValue = "50") int limit) {
-        return urlService.listRecent(limit);
+    @Operation(summary = "List your most recent short URLs (newest first)")
+    public List<UrlListItemResponse> list(@RequestParam(defaultValue = "50") int limit,
+                                          @AuthenticationPrincipal AccountPrincipal me) {
+        return urlService.listRecent(limit, me.viewer());
     }
 
     @GetMapping("/{shortCode}")
     @Operation(summary = "Get metadata for a short code")
-    public UrlMetadataResponse metadata(@PathVariable String shortCode) {
-        UrlMapping mapping = urlService.getMapping(shortCode)
+    public UrlMetadataResponse metadata(@PathVariable String shortCode,
+                                        @AuthenticationPrincipal AccountPrincipal me) {
+        UrlMapping mapping = urlService.getMapping(shortCode, me.viewer())
                 .orElseThrow(() -> new NotFoundException(shortCode));
-        return UrlMetadataResponse.from(mapping, Instant.now(), urlService.baseUrl());
+        return UrlMetadataResponse.from(mapping, Instant.now(), urlService.baseUrl(), urlService.ownerName(mapping));
     }
 
     @PatchMapping("/{shortCode}")
     @Operation(summary = "Change a link's destination and/or expiry")
     public UrlMetadataResponse update(@PathVariable String shortCode,
-                                      @Valid @RequestBody UpdateUrlRequest request) {
+                                      @Valid @RequestBody UpdateUrlRequest request,
+                                      @AuthenticationPrincipal AccountPrincipal me) {
         UrlMapping mapping = urlService.update(
-                shortCode, request.url(), request.expiresAt(), request.removeExpiry());
-        return UrlMetadataResponse.from(mapping, Instant.now(), urlService.baseUrl());
+                shortCode, request.url(), request.expiresAt(), request.removeExpiry(), me.viewer());
+        return UrlMetadataResponse.from(mapping, Instant.now(), urlService.baseUrl(), urlService.ownerName(mapping));
     }
 
     @DeleteMapping("/{shortCode}")
     @Operation(summary = "Delete a link and its click history")
-    public ResponseEntity<Void> delete(@PathVariable String shortCode) {
-        urlService.delete(shortCode);
+    public ResponseEntity<Void> delete(@PathVariable String shortCode,
+                                       @AuthenticationPrincipal AccountPrincipal me) {
+        urlService.delete(shortCode, me.viewer());
         return ResponseEntity.noContent().build();
     }
 
     @GetMapping(value = "/{shortCode}/qr", produces = "image/svg+xml")
     @Operation(summary = "QR code (SVG) encoding the short URL")
-    public ResponseEntity<String> qr(@PathVariable String shortCode) {
-        if (urlService.getMapping(shortCode).isEmpty()) {
+    public ResponseEntity<String> qr(@PathVariable String shortCode,
+                                     @AuthenticationPrincipal AccountPrincipal me) {
+        if (urlService.getMapping(shortCode, me.viewer()).isEmpty()) {
             throw new NotFoundException(shortCode);
         }
         String svg = qrCodeRenderer.svg(urlService.baseUrl() + "/" + shortCode);

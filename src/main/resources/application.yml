@@ -85,6 +85,14 @@ server:
   # Behind a load balancer / PaaS proxy: take the client IP and scheme from
   # X-Forwarded-* only when the request came from a trusted (internal) proxy.
   forward-headers-strategy: native
+  servlet:
+    session:
+      # Sign-in session for the web app. Lost on restart; the remember-me cookie
+      # (app.accounts) signs people back in. Secure is set automatically on HTTPS.
+      timeout: 12h
+      cookie:
+        http-only: true
+        same-site: lax
 
 app:
   base-url: http://localhost:8080
@@ -116,3 +124,9 @@ app:
       - shard-2
   analytics:
     topic: click-events
+  accounts:
+    # Anyone can create an account unless this is false. Set an invite code to
+    # let in only the people you give it to. See security/AccountProperties.
+    signup-enabled: true
+    invite-code: ""
+    remember-me-days: 30

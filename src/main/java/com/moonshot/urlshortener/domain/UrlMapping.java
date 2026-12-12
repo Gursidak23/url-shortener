@@ -32,16 +32,26 @@ public class UrlMapping {
     @Column(name = "is_custom", nullable = false)
     private boolean custom;
 
+    /** The account that created the link; null only for links older than accounts. */
+    @Column(name = "owner_id")
+    private Long ownerId;
+
     protected UrlMapping() {
         // for JPA
     }
 
     public UrlMapping(String shortCode, String longUrl, Instant createdAt, Instant expiresAt, boolean custom) {
+        this(shortCode, longUrl, createdAt, expiresAt, custom, null);
+    }
+
+    public UrlMapping(String shortCode, String longUrl, Instant createdAt, Instant expiresAt, boolean custom,
+                      Long ownerId) {
         this.shortCode = shortCode;
         this.longUrl = longUrl;
         this.createdAt = createdAt;
         this.expiresAt = expiresAt;
         this.custom = custom;
+        this.ownerId = ownerId;
     }
 
     public Long getId() {
@@ -66,6 +76,10 @@ public class UrlMapping {
 
     public boolean isCustom() {
         return custom;
+    }
+
+    public Long getOwnerId() {
+        return ownerId;
     }
 
     public void setLongUrl(String longUrl) {

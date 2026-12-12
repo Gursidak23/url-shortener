@@ -11,6 +11,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.ErrorResponseException;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
@@ -41,6 +42,17 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(AliasAlreadyExistsException.class)
     public ResponseEntity<ErrorResponse> handleAlias(AliasAlreadyExistsException ex, HttpServletRequest req) {
         return build(HttpStatus.CONFLICT, ex.getMessage(), req);
+    }
+
+    @ExceptionHandler(AccountException.class)
+    public ResponseEntity<ErrorResponse> handleAccount(AccountException ex, HttpServletRequest req) {
+        return build(ex.getStatus(), ex.getMessage(), req);
+    }
+
+    /** A failed sign-in. Never says whether the username or the password was wrong. */
+    @ExceptionHandler(AuthenticationException.class)
+    public ResponseEntity<ErrorResponse> handleAuthentication(AuthenticationException ex, HttpServletRequest req) {
+        return build(HttpStatus.UNAUTHORIZED, "Wrong username or password.", req);
     }
 
     @ExceptionHandler(RateLimitExceededException.class)

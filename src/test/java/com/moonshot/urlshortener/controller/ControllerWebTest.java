@@ -28,10 +28,16 @@ import com.moonshot.urlshortener.domain.UrlMapping;
 import com.moonshot.urlshortener.exception.GlobalExceptionHandler;
 import com.moonshot.urlshortener.exception.NotFoundException;
 import com.moonshot.urlshortener.qr.QrCodeRenderer;
+import com.moonshot.urlshortener.security.AccountPrincipal;
+import com.moonshot.urlshortener.security.Viewer;
 import com.moonshot.urlshortener.service.UrlService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
 import org.springframework.http.converter.StringHttpMessageConverter;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
@@ -49,10 +55,21 @@ class ControllerWebTest {
     private final UrlService urlService = mock(UrlService.class);
     private final ClickPublisher clickPublisher = mock(ClickPublisher.class);
 
+    /** The signed-in account for every request: a regular (non-admin) user. */
+    private final AccountPrincipal alice = new AccountPrincipal(7L, "alice", null, false);
+    private final Viewer aliceView = alice.viewer();
+
     private MockMvc mvc;
+
+    @AfterEach
+    void signOut() {
+        SecurityContextHolder.clearContext();
+    }
 
     @BeforeEach
     void setUp() {
+        SecurityContextHolder.getContext().setAuthentication(
+                UsernamePasswordAuthenticationToken.authenticated(alice, null, alice.getAuthorities()));
         when(urlService.baseUrl()).thenReturn("http://localhost:8080");
 
         ObjectMapper objectMapper = JsonMapper.builder().addModule(new JavaTimeModule()).build();
@@ -68,13 +85,14 @@ class ControllerWebTest {
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .setMessageConverters(new StringHttpMessageConverter(), new MappingJackson2HttpMessageConverter(objectMapper))
                 .setValidator(validator)
+                .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
                 .build();
     }
 
     @Test
     void createReturns201WithShortUrl() throws Exception {
         UrlMapping mapping = new UrlMapping("1000000", "https://example.com", Instant.now(), null, false);
-        when(urlService.shorten(eq("https://example.com"), isNull(), isNull())).thenReturn(mapping);
+        when(urlService.shorten(eq("https://example.com"), isNull(), isNull(), eq(7L))).thenReturn(mapping);
 
         mvc.perform(post("/api/v1/urls")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -112,19 +130,19 @@ class ControllerWebTest {
     @Test
     void deleteReturns204() throws Exception {
         mvc.perform(delete("/api/v1/urls/1000000")).andExpect(status().isNoContent());
-        verify(urlService).delete("1000000");
+        verify(urlService).delete("1000000", aliceView);
     }
 
     @Test
     void deleteUnknownCodeReturns404() throws Exception {
-        doThrow(new NotFoundException("nope")).when(urlService).delete("nope");
+        doThrow(new NotFoundException("nope")).when(urlService).delete("nope", aliceView);
         mvc.perform(delete("/api/v1/urls/nope")).andExpect(status().isNotFound());
     }
 
     @Test
     void patchUpdatesDestination() throws Exception {
         UrlMapping mapping = new UrlMapping("1000000", "https://changed.example", Instant.now(), null, false);
-        when(urlService.update(eq("1000000"), eq("https://changed.example"), isNull(), anyBoolean()))
+        when(urlService.update(eq("1000000"), eq("https://changed.example"), isNull(), anyBoolean(), eq(aliceView)))
                 .thenReturn(mapping);
 
         mvc.perform(patch("/api/v1/urls/1000000")
@@ -145,7 +163,7 @@ class ControllerWebTest {
     @Test
     void qrReturnsSvgForKnownCode() throws Exception {
         UrlMapping mapping = new UrlMapping("1000000", "https://example.com", Instant.now(), null, false);
-        when(urlService.getMapping("1000000")).thenReturn(Optional.of(mapping));
+        when(urlService.getMapping("1000000", aliceView)).thenReturn(Optional.of(mapping));
 
         mvc.perform(get("/api/v1/urls/1000000/qr"))
                 .andExpect(status().isOk())
@@ -155,7 +173,7 @@ class ControllerWebTest {
 
     @Test
     void qrForUnknownCodeReturns404() throws Exception {
-        when(urlService.getMapping("nope")).thenReturn(Optional.empty());
+        when(urlService.getMapping("nope", aliceView)).thenReturn(Optional.empty());
         mvc.perform(get("/api/v1/urls/nope/qr")).andExpect(status().isNotFound());
     }
 }
